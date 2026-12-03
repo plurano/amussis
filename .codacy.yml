@@ -12,10 +12,12 @@ exclude_paths:
   # to the engine commit ci.yml pins, and verify-codacy refuses an exclusion of
   # any file it does not hold. Of Codacy's findings on them in pull request 97,
   # the Bandit, Opengrep file-read, SSRF and regex ones are false positives; the
-  # Lizard file-length and parameter-count ones are true and owned by the engine
-  # as finding amussis-engine-pr97-review-findings-20261117. Entered 2026-11-17,
-  # MEL C, ends 2026-11-27; drop each line once the engine ships the file
-  # reworked.
+  # Lizard file-length and parameter-count ones are true and belong to the
+  # engine. On 2026-12-03 each of the four still equals the engine's main
+  # branch, whose last change to any of them dates from 2026-11-17, so the
+  # engine has not reworked them. Entered 2026-11-17, renewed 2026-12-03,
+  # MEL C, ends 2026-12-13; drop each line once the engine ships the file
+  # reworked. verify-codacy fails from the day after the end.
   - ".config/lefthook/scripts/common.py"
   - ".config/agent/hooks/block_evasion.py"
   - "tools/apicompat/gate/main.go"
