@@ -362,17 +362,18 @@ verify-hook-scripts:
 # its items, and every item names a hook script, a rendered file or a rendered
 # tree as name/**. An excluded file, unlike a rendered tree, is a declared
 # exception: the one comment `MEL C, ends YYYY-MM-DD` names the last day of the
-# file exclusions, and the check fails from the day after. CODACY_TODAY is set
-# by the tests only. Date fixtures cover the last day, the day after, a missing
-# date, a trailing digit, an out-of-range day and month, February 30, day zero,
-# and February 29 in leap and common years. These fixtures still run once the
+# file exclusions, and the check fails from the day after. The date must end
+# the line or be followed by whitespace. CODACY_TODAY is set by the tests only.
+# Date fixtures cover the last day, the day after, a missing date, a trailing
+# digit or letter, an out-of-range day and month, February 30, day zero, and
+# February 29 in leap and common years. These fixtures still run once the
 # file excludes only trees. A missing fixture directory must fail setup.
 # The file as it stands must hold on its own last day. Planted copies that
 # exclude src/lib.rs or add another key must fail.
 CODACY_EXCLUDABLE := $(addprefix .config/lefthook/scripts/,$(HOOK_SCRIPTS)) \
     $(foreach p,$(RENDERED_FILES),$(firstword $(subst =, ,$(p)))) $(addsuffix /**,$(RENDERED_TREES))
 CODACY_TODAY ?= $(shell date -u +%Y-%m-%d)
-CODACY_END := s/^[[:space:]]*\#.*MEL C, ends ([0-9]{4}-[0-9]{2}-[0-9]{2})([^0-9].*)?$$/\1/p
+CODACY_END := s/^[[:space:]]*\#.*MEL C, ends ([0-9]{4}-[0-9]{2}-[0-9]{2})([[:space:]].*)?$$/\1/p
 verify-codacy:
 	@read_fail() { printf 'FAIL: cannot read %s\n' "$$1" >&2; }; \
 	end_date() { \
@@ -397,9 +398,10 @@ verify-codacy:
 		items=$$(grep -E '^[[:space:]]+- ' "$$1") || case $$? in \
 			1) return 0;; *) read_fail "$$1"; return 1;; esac; \
 		allowed=' $(CODACY_EXCLUDABLE) '; \
-		printf '%s\n' "$$items" | sed -E 's/^[[:space:]]+-[[:space:]]+//; s/^"(.*)"$$/\1/' \
-		| { bad=0; while IFS= read -r p; do case "$$allowed" in *" $$p "*) ;; *) bad=1; \
-		printf 'FAIL: %s excludes %s, which no equality check here holds to the engine\n' "$$1" "$$p" >&2;; \
+		paths=$$(sed -E '/^[[:space:]]+- /!d; s/^[[:space:]]+-[[:space:]]+/ /; s/^ "(.*)"$$/ \1/' "$$1") \
+			|| { read_fail "$$1"; return 1; }; \
+		printf '%s\n' "$$paths" | { bad=0; while IFS= read -r p; do case "$$allowed" in *"$$p "*) ;; *) bad=1; \
+		printf 'FAIL: %s excludes %s, which no equality check here holds to the engine\n' "$$1" "$${p# }" >&2;; \
 		esac; done; exit $$bad; } || return 1; \
 		printf '%s\n' "$$items" | grep -vE '/\*\*"?[[:space:]]*$$' >/dev/null || case $$? in \
 			1) return 0;; *) read_fail "$$1"; return 1;; esac; \
@@ -407,14 +409,16 @@ verify-codacy:
 		test -n "$$ends" || { \
 			printf 'FAIL: %s excludes a file but names no single end date as "MEL C, ends YYYY-MM-DD"\n' "$$1" >&2; \
 			return 1; }; \
-		test "$$(printf '%s' "$$2" | tr -d -)" -le "$$(printf '%s' "$$ends" | tr -d -)" || { \
+		today_month_day=$${2#*-}; ends_month_day=$${ends#*-}; \
+		test "$${2%%-*}$${today_month_day%-*}$${today_month_day#*-}" \
+			-le "$${ends%%-*}$${ends_month_day%-*}$${ends_month_day#*-}" || { \
 		printf 'FAIL: the file exclusions of %s ended on %s; drop them or renew the date with a reason\n' \
 		"$$1" "$$ends" >&2; return 1; }; }; \
 	setup_fail() { printf 'FAIL: %s failed for fixture %s\n' "$$1" "$$label" >&2; exit 1; }; \
 	fixture() ( \
 		label=$$1; day=$$2; want=$$3; relative=$$4; shift 4; \
 		dir=$$(mktemp -d) || setup_fail mktemp; \
-		trap 'rm -rf "$$dir"' 0; \
+		trap 'rm -rf "$$dir" || setup_fail cleanup' 0; \
 		trap 'exit 1' HUP INT TERM; \
 		file="$$dir/$$relative"; \
 		"$$@" > "$$file" || setup_fail write; \
@@ -432,6 +436,7 @@ verify-codacy:
 		'1970-01-01 1970-01-02 1' \
 		'never 1970-01-01 1' \
 		'2026-12-130 1970-01-01 1' \
+		'2026-12-13x 1970-01-01 1' \
 		'2026-12-99 1970-01-01 1' \
 		'1970-02-30 1970-01-01 1' \
 		'1970-13-01 1970-01-01 1' \
