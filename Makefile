@@ -363,10 +363,11 @@ verify-hook-scripts:
 # tree as name/**. An excluded file, unlike a rendered tree, is a declared
 # exception: the one comment `MEL C, ends YYYY-MM-DD` names the last day of the
 # file exclusions, and the check fails from the day after. CODACY_TODAY is set
-# by the tests only. Four planted copies have to be refused: one that also
-# excludes src/lib.rs, one that adds another key, one whose end date is
-# 1970-01-01 and one that names no end date; the file as it stands has to hold
-# on its own last day.
+# by the tests only. Two planted copies of the file have to be refused: one that
+# also excludes src/lib.rs and one that adds another key. A fixture that
+# excludes one allowed file has to hold on its last day and be refused on the
+# day after and when it names no end date, so the date cases still run once the
+# file excludes no file. The file as it stands has to hold on its own last day.
 CODACY_EXCLUDABLE := $(addprefix .config/lefthook/scripts/,$(HOOK_SCRIPTS)) \
     $(foreach p,$(RENDERED_FILES),$(firstword $(subst =, ,$(p)))) $(addsuffix /**,$(RENDERED_TREES))
 CODACY_TODAY ?= $(shell date -u +%Y-%m-%d)
@@ -389,6 +390,13 @@ verify-codacy:
 		printf 'FAIL: the file exclusions of %s ended on %s; drop them or renew the date with a reason\n' \
 		"$$1" "$$ends" >&2; return 1; }; }; \
 	check .codacy.yml '$(CODACY_TODAY)' || exit 1; \
+	printf '%s\n' '1970-01-01 1970-01-01 0' '1970-01-01 1970-01-02 1' 'never 1970-01-01 1' \
+	| while read -r end day want; do dir=$$(mktemp -d) \
+		&& printf 'exclude_paths:\n  # MEL C, ends %s\n  - "%s"\n' "$$end" '$(firstword $(CODACY_EXCLUDABLE))' \
+		> "$$dir/codacy.yml" && status=0 && check "$$dir/codacy.yml" "$$day" 2>/dev/null || status=$$?; \
+		rm -rf "$$dir"; test "$$status" -eq "$$want" || { printf \
+		'FAIL: a fixture excluding a file, ending %s and checked on %s, exited %s, not %s\n' \
+		"$$end" "$$day" "$$status" "$$want" >&2; exit 1; }; done || exit 1; \
 	test -f .codacy.yml || exit 0; \
 	last=$$(sed -n -E '$(CODACY_END)' .codacy.yml); \
 	check .codacy.yml "$$last" || { printf 'FAIL: .codacy.yml does not hold on its last day %s\n' "$$last" >&2; \
@@ -397,11 +405,6 @@ verify-codacy:
 		&& { cat .codacy.yml; printf '%s\n' "$$plant"; } > "$$dir/codacy.yml" \
 		&& status=0 && check "$$dir/codacy.yml" '$(CODACY_TODAY)' 2>/dev/null || status=$$?; rm -rf "$$dir"; \
 		test "$$status" -eq 1 || { printf 'FAIL: the planted line %s was not refused: the check exited %s, not 1\n' \
-		"$$plant" "$$status" >&2; exit 1; }; done; \
-	for plant in 's/(MEL C, ends )[0-9-]{10}/\11970-01-01/' 's/MEL C, ends/MEL C, until/'; do dir=$$(mktemp -d) \
-		&& sed -E "$$plant" .codacy.yml > "$$dir/codacy.yml" \
-		&& status=0 && check "$$dir/codacy.yml" '$(CODACY_TODAY)' 2>/dev/null || status=$$?; rm -rf "$$dir"; \
-		test "$$status" -eq 1 || { printf 'FAIL: the planted edit %s was not refused: the check exited %s, not 1\n' \
 		"$$plant" "$$status" >&2; exit 1; }; done
 
 # Praetor declared verification; existing project recipes remain unchanged.
