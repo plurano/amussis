@@ -368,11 +368,13 @@ verify-hook-scripts:
 # digit or letter, an out-of-range day and month, February 30, day zero, and
 # February 29 in leap and common years. These fixtures still run once the
 # file excludes only trees. A missing fixture directory must fail setup.
-# The check reads .codacy.yml once with NUL bytes kept visible. It refuses a
-# NUL byte and empty or blank paths. The file as it stands must hold on its
-# own last day. Planted copies that exclude src/lib.rs, add another key or
-# add an empty or blank item must fail; the last-day check and these plants
-# use the text of that one read. A fixture with a NUL in the key must fail.
+# The check decides once whether .codacy.yml exists and reads it once if it
+# does. The presence flag and text start empty regardless of the environment.
+# The read keeps NUL bytes visible. The check refuses NUL bytes, byte 001, and
+# empty or blank paths. The file as it stands must hold on its own last day.
+# Planted copies that exclude src/lib.rs, add another key or add an empty or
+# blank item must fail. The last-day check and these plants use the text of
+# that one read. A fixture with a NUL in the key must fail.
 CODACY_EXCLUDABLE := $(addprefix .config/lefthook/scripts/,$(HOOK_SCRIPTS)) \
     $(foreach p,$(RENDERED_FILES),$(firstword $(subst =, ,$(p)))) $(addsuffix /**,$(RENDERED_TREES))
 CODACY_TODAY ?= $(shell date -u +%Y-%m-%d)
@@ -391,7 +393,7 @@ verify-codacy:
 	}; \
 	check() { \
 		case "$$2" in \
-			*"$$nul_byte"*) printf 'FAIL: %s holds a NUL byte\n' "$$1" >&2; return 1;; \
+			*"$$nul_byte"*) printf 'FAIL: %s holds a NUL byte or byte 001\n' "$$1" >&2; return 1;; \
 		esac; \
 		grep_status=0; \
 		printf '%s\n' "$$2" | grep -vE '^[[:space:]]*(#.*)?$$|^---$$|^exclude_paths:$$|^[[:space:]]+- ' >&2 \
@@ -456,8 +458,10 @@ verify-codacy:
 	write_nul() { printf 'exclude\000_paths:\n  - "%s/**"\n' \
 		'$(firstword $(RENDERED_TREES))' || setup_fail printf; }; \
 	nul_byte=$$(printf '\001') || exit 1; \
+	have_codacy=; codacy_text=; \
 	if test -f .codacy.yml; then \
 		codacy_text=$$(read_codacy .codacy.yml) || { read_fail .codacy.yml; exit 1; }; \
+		have_codacy=1; \
 		check .codacy.yml "$$codacy_text" '$(CODACY_TODAY)' || exit 1; \
 	fi; \
 	printf '%s\n' \
@@ -483,14 +487,14 @@ verify-codacy:
 		*) printf 'FAIL: the setup failure plant exited %s with output:\n%s\n' "$$setup_status" "$$setup_output" >&2; \
 			exit 1;; \
 	esac; \
-	test -f .codacy.yml || exit 0; \
+	fixture 'NUL in key' '$(CODACY_TODAY)' 1 'holds a NUL byte or byte 001' codacy.yml write_nul || exit 1; \
+	test -n "$$have_codacy" || exit 0; \
 	last=$$(end_date "$$codacy_text") || { read_fail .codacy.yml; exit 1; }; \
 	check .codacy.yml "$$codacy_text" "$$last" || { printf 'FAIL: .codacy.yml does not hold on its last day %s\n' "$$last" >&2; \
 		exit 1; }; \
 	for plant in '  - "src/lib.rs"' 'engines: {}' '  - ""' '  - " "' '  - '; do \
 		fixture "line $$plant" '$(CODACY_TODAY)' 1 '' codacy.yml write_plant "$$plant" || exit 1; \
-	done; \
-	fixture 'NUL in key' '$(CODACY_TODAY)' 1 'holds a NUL byte' codacy.yml write_nul
+	done
 
 # Praetor declared verification; existing project recipes remain unchanged.
 # Praetor ships one binary under two names; resolve whichever is installed.
