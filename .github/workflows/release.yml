@@ -99,4 +99,4 @@ jobs:
     needs: [build, verify]
     permissions:
       contents: write
-    uses: plurano/horistes/.github/workflows/draft-release.yml@a82adb5f0cc7cbf3a26d3cdf1b62bfbd8f30e02d  # main
+    uses: plurano/horistes/.github/workflows/draft-release.yml@cf90b3a81fd3ee205b32df36b406417a8b31f433  # main
