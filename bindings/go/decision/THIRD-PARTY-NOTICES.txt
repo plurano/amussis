@@ -255,8 +255,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-serde 1.0.229
-https://crates.io/crates/serde/1.0.229
+serde 1.0.230
+https://crates.io/crates/serde/1.0.230
 Licence offered: MIT OR Apache-2.0; taken: MIT
 --------------------------------------------------------------------------------
 Permission is hereby granted, free of charge, to any
@@ -284,8 +284,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-serde_core 1.0.229
-https://crates.io/crates/serde_core/1.0.229
+serde_core 1.0.230
+https://crates.io/crates/serde_core/1.0.230
 Licence offered: MIT OR Apache-2.0; taken: MIT
 --------------------------------------------------------------------------------
 Permission is hereby granted, free of charge, to any
