@@ -23,62 +23,48 @@ records the identities at that boundary.
 
 **Rhizomorph side.** `crates/kernel/src/lib.rs` in lusoris/rhizomorph (merged
 in its pull request 38 on 2026-11-23, read at commit 555363e1b4a0) defines
-`Revision(NonZeroU32)` (zero refused by
-`Revision::new`), `AssetId(pub u32)`, `ModelId(pub u32)` and
+`Revision(NonZeroU32)`, `AssetId(pub u32)`, `ModelId(pub u32)` and
 `RevisionIdentity<S>`, with aliases `AssetRevision` and `ModelRevision`. The
-kernel is `no_std` and numbers only; the host maps external names to numbers.
+`no_std` kernel uses numbers. The host maps external names to them.
 
-**amussis side** (workspace 0.2.0), the facts that constrain the design:
+**amussis 0.2.0** (`Cargo.toml:18`). Rust paths below are relative to
+`crates/amussis-decision/src` unless they name the Wasm module or tests.
 
-- `ActionType` in `crates/amussis-decision/src/risk.rs` is an exhaustive enum
-  with five variants. `tag()` returns 1..=5 and `minimum_tier()` floors
-  deletion, escalation and system config at Tier A.
-- `Proposal` (`proposal.rs`) has all-public fields and `deny_unknown_fields`.
-  `ProposalVersion` and `ProposalError` are `#[non_exhaustive]`.
-  `ApprovalTicket` (`oversight.rs`) has private fields.
-- `RecordSubject` and `RecordDraft` live in `ledger/mod.rs`.
-  `RecordDraft::is_well_formed()` decides which field combinations a status
-  allows. `RecordBody::canonical_preimage()` refuses a malformed draft with
-  `PreimageError::Shape`, then writes the action tag before the names.
-- The binary pre-image embeds `CONTRACT_VERSION` (`ledger/mod.rs:641`).
-  `read_anchor` checks it at line 185 and refuses trailing bytes at line 188
-  (`ledger/anchor.rs:168-188`). A version bump would therefore refuse every
-  old head. JSONL carries no version, so a reader cannot distinguish layouts
-  from a line alone (`ledger/jsonl.rs:20-52`).
-- `cargo-semver-checks` in `.github/workflows/ci.yml` holds the public API to
-  the v0.2.0 tag. HISS-14 makes the API append-only; a break needs a `!`
-  subject and a `Migration:` footer.
-- The decision crate lists its dependencies in
-  `crates/amussis-decision/Cargo.toml:23-32`. Neither Rhizomorph nor Tornus
-  appears there.
+- `ActionType` has five variants with tags 1 to 5. Deletion, escalation
+  and system configuration have a Tier A floor (`risk.rs:41-54,64-83`).
+- `Proposal` has public fields and denies unknown fields. `ProposalVersion`
+  and `ProposalError` are non-exhaustive (`proposal.rs:59-61,68-70,93-113`).
+  `ApprovalTicket` has private fields (`oversight.rs:177-184`).
+- The pre-image embeds `CONTRACT_VERSION` (`ledger/mod.rs:641`).
+  `read_anchor` checks it and rejects extra bytes (`ledger/anchor.rs:185-188`).
+  JSONL has no version field (`ledger/jsonl.rs:20-52`).
+- `cargo-semver-checks` compares the API with the last release tag
+  (`.github/workflows/ci.yml:32-34`, `Makefile:11,302-304`). HISS-14 requires
+  a `!` subject and a `Migration:` footer for a break (`AGENTS.md:34`).
+- The decision crate depends on neither Rhizomorph nor Tornus
+  (`crates/amussis-decision/Cargo.toml:23-32`).
 
 ## Decision
 
 **D1. Own value type, no Rhizomorph dependency.** A new module
 `crates/amussis-decision/src/revision.rs`, re-exported from the crate root,
-defines `AssetRevision { asset: u32, revision: NonZeroU32 }`:
+defines `AssetRevision { asset: u32, revision: NonZeroU32 }`.
 
 - `new(asset: u32, revision: u32) -> Result<AssetRevision, RevisionError>`
-  refuses revision 0. `asset()` returns `u32`; `revision()` returns
+  refuses revision 0. `asset()` returns `u32`. `revision()` returns
   `NonZeroU32`.
 - serde form is `{"asset": 7, "revision": 3}` with `deny_unknown_fields`.
   Revision 0 is refused on decode.
 - It mirrors Rhizomorph's numbers. The host converts with
   `AssetId::as_u32()` and `Revision::get()`.
 
-A dependency would couple the release of a published decision crate to
-another repository's kernel for two integers.
-
 **D2. New action `ActionType::AssetRepair`.** Serde name `asset-repair`,
 tag 6, minimum tier A, because a repair touches physical plant.
 
 **D3. Exactly `asset-repair` carries a revision, end to end.**
 
-- One function in D1's `revision.rs` checks that a revision is present
-  exactly when the action is `AssetRepair`. Proposal decoding, intent
-  construction, ticket construction, registry insertion and record sealing
-  use this rule (`proposal.rs:138-148`, `intent.rs:63`, `oversight.rs:189-204`,
-  `registry.rs:147-159`, `ledger/mod.rs:635-638`).
+- Use one fit check in `revision.rs` for proposals, intents, tickets,
+  registry insertion and record sealing.
 - `Proposal` gains `asset_revision: Option<AssetRevision>`. Its private
   `ProposalWire` keeps the kebab-case keys and rejects unknown fields. A
   missing or null `asset-revision` means `None`. The writer omits `None`,
@@ -91,7 +77,7 @@ tag 6, minimum tier A, because a repair touches physical plant.
   as a new `ProposalError` variant (`proposal.rs:69-70,138-148,194-206`).
 - `IntentSpec` gains the same field (`intent.rs:27`). `Proposal::spec()`
   copies it into the spec and `Proposal::from_spec()` copies it back
-  (`proposal.rs:153-163,118-129`). `Proposal::intent()` calls
+  (`proposal.rs:118-129,153-163`). `Proposal::intent()` calls
   `ActionIntent::new(self.spec())` (`proposal.rs:171-173`). The constructor
   (`intent.rs:63`) checks the fit and returns
   `IntentError::AssetRevisionMismatch` on failure. `IntentError` becomes
@@ -104,20 +90,41 @@ tag 6, minimum tier A, because a repair touches physical plant.
   `asset_revision()` reads it (`oversight.rs:177-184`). The engine passes the
   intent's revision into construction and copies the intent or ticket value
   into action records (`engine.rs:682-694,797-801,870-874`).
-- `PendingRegistry::insert` independently checks the fit before insertion.
-  Either mismatch returns `RegistryError::AssetRevisionMismatch`, even for a
-  ticket built another way (`registry.rs:43-59,147-160`). On success, insert
-  assigns every held ticket a `HoldId`, a `u64` serial from a per-registry
-  counter. A checked increment that would overflow refuses the insert with
-  `RegistryError::HoldIdExhausted`. The counter never wraps or resets on
-  reclamation (`registry.rs:72-89,129-160`).
-- Insert returns the assigned `HoldId` and stores it with the pending ticket.
-  `DecisionEngine::decide` returns `InterceptorOutcome::RequireApproval`
-  carrying that ID alongside the ticket and its request ID
-  (`engine.rs:572,661-666,682-694`, `outcome.rs:127-128`,
-  `oversight.rs:219-223`). Reopening an expired request for the same asset
-  and revision gets a new `HoldId` (`registry.rs:13-29`).
-- Rust exports `DecisionEngine` (`engine.rs:191`, `lib.rs:188`).
+- `PendingRegistry::insert` checks the fit independently. Either mismatch
+  returns `RegistryError::AssetRevisionMismatch`. Success still returns
+  `Ok(())` (`registry.rs:43-59,147-160`). The hold ID comes from sealing.
+
+**Hold identity.** `HoldId` wraps the `Digest32` of the hold's sealed
+`PendingApproval` record. Its pre-image includes the sequence number and
+predecessor digest (`ledger/mod.rs:643-644,661-663,1137-1143`). Assuming
+collision resistance, two pending records on one chain have distinct IDs.
+A new chain also gives a different ID unless the entire pre-image matches.
+`DecisionEngine::continue_from` creates an empty registry with
+`PendingRegistry::with_bound` (`engine.rs:243-259`, `registry.rs:85-89`).
+The digest needs no stored counter.
+
+1. `open_ticket` inserts the ticket. Its request ID copies the intent ID
+   (`engine.rs:661-666,682-694`).
+2. `seal_and_release` calls `DecisionEngine::append`, which seals the
+   pending record via `AuditLedger::append`. Both append methods return
+   `Result<Digest32, LedgerError>` (`engine.rs:486-491,700-710`,
+   `ledger/mod.rs:1114-1133`). Today the engine discards the digest.
+3. `seal_and_release` binds that digest to the live ticket before returning
+   an `InterceptorOutcome`. The new `PendingRegistry::bind_hold_id` takes
+   the request ID, hold ID and time. It refuses unknown, decided, expired
+   or already bound requests. Return the updated ticket in `RequireApproval`
+   (`outcome.rs:127-128`, `oversight.rs:219-223`).
+   Every held ticket carries a `HoldId`. Only repair votes require it.
+
+A failed seal already releases the hold and blocks the action
+(`engine.rs:634-644,711-717`). Do the same for the new hold if binding fails.
+`decide` takes `&mut self` (`engine.rs:572-583`). No vote can intervene.
+The caller never sees a hold without an ID.
+
+**Votes.**
+
+- Rust exports `DecisionEngine` (`engine.rs:191`, `lib.rs:187`). Wasm's
+  `Engine` aliases it (`binding.rs:17-19`).
   `DecisionEngine::adjudicate` keeps the request-ID vote for non-repairs.
   On a held repair it returns `OversightError::ReviewedRevisionRequired`
   through `DecisionError::Oversight` (`engine.rs:733-738,755-760`,
@@ -128,28 +135,20 @@ tag 6, minimum tier A, because a repair touches physical plant.
   `OversightError::StaleVote`, even if both asset and revision still match.
   A wrong hold ID or either wrong reviewed number leaves the live hold
   pending and seals no vote. A match proceeds through the deadline, panel
-  and recording checks (`engine.rs:755-760,788-801`).
-- Go's `Engine.AdjudicateRepair` and Wasm's `amussis_adjudicate_repair`
-  carry the hold ID and both reviewed numbers alongside the existing vote
-  fields (`bindings/go/decision/decision.go:187-199,325,581-590`,
-  `crates/amussis-decision-wasm/src/abi.rs:222-229`). The Wasm binding's
-  `Engine` is an alias for the Rust receiver (`binding.rs:17-19`). Today its
-  held outcome code discards the ticket (`binding.rs:167-172`). In v7 a
-  held result also writes the request ID and full `HoldId` to the shared
-  buffer. Go returns both in the held `Outcome` (`abi.rs:114-126,215-220`,
-  `bindings/go/decision/outcome.go:102-110`).
+  and recording checks (`engine.rs:755-760,788-814`).
+
+**Records.**
+
 - `RecordSubject` gains `asset_revision: Option<AssetRevision>`
   (`ledger/mod.rs:341-348`). `RecordDraft::is_well_formed()` checks the fit
   for every subject, so a missing repair revision or a revision on another
-  action fails sealing with `PreimageError::Shape` (`ledger/mod.rs:541-557`,
+  action fails sealing with `PreimageError::Shape` (`ledger/mod.rs:541-562`,
   `ledger/mod.rs:635-638`).
 - In `RecordBody::canonical_preimage`, the byte after the timestamp is the
   status, followed by the action byte and two refusal-reason bytes
   (`ledger/mod.rs:635-651,724-737`). `read_anchor` currently skips all
   four together after reading the timestamp (`ledger/anchor.rs:42-44,176`).
-  It must retain the status and action bytes, step over the two reason bytes
-  and read the latch, names and principals as today
-  (`ledger/anchor.rs:168-188`).
+  Retain status and action. Skip the reason bytes and read the latch.
 - For action tag 6, append exactly two big-endian `u64` words after the
   principals, asset first and revision second. The reader consumes each word
   (`ledger/anchor.rs:153-156`) and checks its conversion to `u32`, refusing
@@ -157,18 +156,17 @@ tag 6, minimum tier A, because a repair touches physical plant.
   that carries a subject (status tags 1 through 5, `ledger/mod.rs:305-314`).
   The framed intent and agent must both be nonempty UTF-8 and pass
   `IntentId::parse` and `AgentId::parse`, respectively
-  (`ledger/mod.rs:341-348`, `identity.rs:72-77,132-134,165-169`). Today the
-  reader skips both fields (`ledger/anchor.rs:178-183`). A subjectless record
-  writes two empty fields (`ledger/mod.rs:676-690`).
+  (`identity.rs:79-85,109,139-141,172-176`). For tag 6, retain the names,
+  level, maker and both checker fields now skipped (`ledger/anchor.rs:178-183`).
+  Require principals that fit the status. Use the writer's
+  `RecordDraft::is_well_formed`, which calls `RecordPrincipals::fits_decision`
+  (`ledger/mod.rs:430-441,556-562,635-638`).
   Every other action ends at the principals. Both layouts require end of
   input (`ledger/anchor.rs:188`) and use the existing `CONTRACT_VERSION`.
 - `LedgerLine` gains an optional `asset_revision`, defaulted and omitted
-  when absent. JSONL projects a sealed record for the operator. Parsing a
-  line only rebuilds that projection (`ledger/jsonl.rs:6-10,73-79,154-155`).
-  Sealing enforces the repair shape (`ledger/mod.rs:635-638`). Parsing a
-  JSONL line cannot enforce it. A reader cannot tell
-  a stripped revision from a non-repair line because the public fields carry
-  no action discriminator (`ledger/jsonl.rs:20-52`).
+  when absent. JSONL projects a sealed record for the operator. It omits
+  the action type, so a parser cannot distinguish a stripped revision
+  from a non-repair (`ledger/jsonl.rs:6-10,20-52,73-102,154-155`).
 
 **D4. Version 0.3.0.** The new public field breaks Rust struct literals for
 `RecordSubject`, `Proposal`, `IntentSpec` and `LedgerLine`
@@ -177,9 +175,9 @@ New variants break exhaustive matches on `ActionType`, `IntentError`,
 `OversightError` and `RegistryError` (`risk.rs:43`, `intent.rs:11`,
 `oversight.rs:18`, `registry.rs:43`). Mark the intent and oversight errors
 `#[non_exhaustive]`. Ticket construction gains a parameter, becomes fallible
-and ceases to be a `const fn` (`oversight.rs:189-204`). Registry insertion
-returns a hold ID and the held outcome gains that ID (`registry.rs:147-160`,
-`outcome.rs:127-128`). Ship with a `!` subject and a `Migration:` footer.
+and ceases to be a `const fn` (`oversight.rs:189-204`). Read the digest
+from the held ticket via `hold_id()`. Registry insertion keeps its signature
+(`registry.rs:147-151`). Ship with a `!` subject and a `Migration:` footer.
 Mark `ActionType` and `RecordSubject` `#[non_exhaustive]` and add
 `RecordSubject::new` so later additions are append-only.
 
@@ -194,34 +192,74 @@ reported version (`decision.go:65-66,374,432-437,477-484`,
 `surface.go:101-114`). A v7 loader refuses a v6 module and a v6 loader
 refuses a v7 module.
 
+**Module interface 7.** Use the shared `INPUT` buffer at `amussis_input()`
+(`abi.rs:114-126,214-229`). Today the outcome code drops the ticket
+(`binding.rs:167-172,376-377`). For `RequireApproval`, `amussis_decide`
+writes both IDs there. Go copies them into `Outcome` before the next call
+(`outcome.go:102-110`, `decision.go:593-613`). Go's `Engine.AdjudicateRepair`
+sends the existing adjudication prefix followed by 40 bytes to
+`amussis_adjudicate_repair` (`len` is the total byte count)
+(`decision.go:246-265`, `wire.rs:42-50,69-81,265-287`).
+
+Offsets are in bytes. Request and checker lengths n and m are each 1 to 64
+(`lib.rs:160`, `decision.go:143-148`). Use the identity alphabet
+(`identity.rs:33-37`) and copy `Digest32::as_bytes()` unchanged
+(`ledger/hash.rs:83,95-99`, `lib.rs:169`). The first checker starts at
+k = 3+n. Advance k by 1+m per checker. Let p be k after the last checker.
+
+| INPUT use | Offset | Bytes | Field and byte order |
+| :--- | ---: | ---: | :--- |
+| Held output | 0 | 1 | Request ID length n, u8 |
+| Held output | 1 | n | Request ID, ASCII in text order |
+| Held output | 1+n | 32 | Hold digest in stored byte order |
+| Held total | | 33+n | 34 to 97 bytes |
+| Other classes | | 0 | Host reads nothing |
+| Repair input | 0 | 1 | Vote, u8 (1 approve, 2 reject) |
+| Repair input | 1 | 1 | Request ID length n, u8 |
+| Repair input | 2 | n | Request ID, ASCII in text order |
+| Repair input | 2+n | 1 | Checker count, u8 (1 or 2) |
+| Per checker | k | 1 | Checker ID length m, u8 |
+| Per checker | k+1 | m | Checker ID, ASCII in text order |
+| Repair input | p | 32 | Hold digest in stored byte order |
+| Repair input | p+32 | 4 | Asset, little-endian u32 |
+| Repair input | p+36 | 4 | Revision, little-endian u32 |
+| Repair total | | p+40 | 46 to 237 bytes |
+
+Require exactly the stated lengths. Refuse any malformed repair input,
+including a short or long payload or revision zero, with
+`Class::Refused` and `Refusal::Adjudication` (Go `RefusedAdjudication`,
+`binding.rs:61-63,394-401`, `decision.go:581-590`). Apply this even past
+buffer capacity, before the usual `TooLong` check (`abi.rs:275-279`).
+Seal nothing on refusal. Leave the live hold pending.
+
 **D5. Model revisions are out of scope.** The exhaustive action set has no
 Tornus design-release action (`risk.rs:43-54`). Revisit the upstream
 `ModelRevision` alias when a proposal approves a design-model change.
 
-**D6. Sequencing and tests.** The Rhizomorph type landed first. amussis then
-implements D1 to D4 with these tests:
+**D6. Sequencing and tests.** Implement D1 to D4 after the Rhizomorph type.
 
-- Boundary: revision 1 and `u32::MAX` accepted, 0 refused (D1 constructor
-  and serde decode).
+- Accept revisions 1 and `u32::MAX` and refuse 0 in construction and decode.
 - Give both `Proposal::decode` and `serde_json::from_str::<Proposal>` a
   revisionless repair and a non-repair with a revision. Both refuse each
   input (`proposal.rs:93-96,138-148`). Sealing refuses both record shapes
   (`ledger/mod.rs:635-638`).
 - Retain an existing non-repair fixture's pre-image digest and continue its
-  chain with `ChainAnchor` (`tests/chain_continuation.rs:329-343`).
+  chain with `ChainAnchor` (`tests/chain_continuation.rs:286-306,329-343`).
   Through the bundled v7 module, Go's `Continue` opens a chain head written
   before tag 6 and appends the next linked record
   (`bindings/go/decision/continue_test.go:184-198`).
 - At `ApprovalTicket::new` and independently at `PendingRegistry::insert`,
   refuse a repair with no revision and `FileDeletion` with one. Supply the
-  malformed tickets directly to the insertion tests. At serial exhaustion
-  assert the named error and no insertion (`oversight.rs:189-204`,
-  `registry.rs:147-160`).
+  malformed tickets directly to the insertion tests.
+- Match each held ticket's ID to the sealed pending digest, including a
+  non-repair. Refuse binding to unknown, decided, expired or bound requests.
+  Fail sealing and assert that no ticket is returned or left pending.
 - Extend `tests/registry_lifecycle.rs:38-64,70-88`. Refuse a plain vote on
   a repair. Decide a hold at revision 3, reopen its request at revision 4
   and refuse the delayed revision-3 vote. Separately, expire a hold and
-  reopen the same request ID for the same asset and
-  revision. Assert distinct hold IDs. Voting with the expired ID must
+  reopen the same request for the same asset and revision. Repeat across
+  `continue_from` (`tests/chain_continuation.rs:405-427`). Assert distinct
+  pending digests and hold IDs. Voting with the old ID must
   return `StaleVote`, leave the new hold pending and append no record. With
   the live ID, refuse a wrong asset or revision independently, then accept
   the matching vote (`engine.rs:755-760,792-801`).
@@ -232,7 +270,16 @@ implements D1 to D4 with these tests:
   status `HaltReleased`, and a trailing byte on a legacy action. Refuse an
   `Approved` tag-6 head with valid words, its own digest and empty intent
   and agent. Also refuse each malformed identifier with the other valid
-  (`ledger/anchor.rs:178-183`, `identity.rs:72-77`).
+  (`ledger/anchor.rs:178-183`, `identity.rs:40-58`). Refuse an `Approved`
+  tag-6 head with valid names and words, empty principals and its own digest.
+  A v6-layout reader fixture must refuse the valid tag-6 head.
+- Pass a digest with 32 distinct bytes from the module to Go and back.
+  Compare every byte in each direction. Refuse repair payloads one byte
+  short, one byte long or with revision zero. Check the refusal code,
+  unchanged ledger and pending hold. Then accept the exact matching vote.
+- Round-trip a sealed repair through JSONL. Assert asset 7 and revision 3.
+  Decode a pre-0.3.0 line to the same fields with no revision. Re-encode
+  it byte for byte (`ledger/jsonl.rs:142-145,154-155`).
 
 ## Consequences
 
@@ -242,28 +289,21 @@ implements D1 to D4 with these tests:
   Existing V1 texts still decode and their canonical forms keep their bytes
   (`tests/proposal_text.rs:77-83,115-119`). Omitting an absent revision
   preserves existing JSONL output (`ledger/jsonl.rs:142-145`).
-- **Positive**: Only a vote naming the live hold and its reviewed asset and
-  revision can decide a repair after request ID reuse
-  (`engine.rs:755-760,792-801`, `registry.rs:13-29`).
+- **Positive**: After request ID reuse on one chain, a repair vote must
+  match the live pending digest, asset and revision, even after continuation.
 - **Negative**: Plain adjudication for non-repairs still votes by request ID.
   A delayed vote can decide a reopened request. Track that existing reuse
   window in a follow-up issue outside this ADR (`engine.rs:733-738,755-760`,
   `registry.rs:13-29`).
-- **Positive**: A shape rule in `is_well_formed()` makes a planted or
-  stripped revision a `PreimageError::Shape` failure, not a silent mismatch.
-- **Positive**: With `#[non_exhaustive]` on `ActionType` and `RecordSubject`,
-  later additions pass `cargo-semver-checks` and HISS-14 as append-only.
-- **Negative**: Rust callers must migrate struct literals for `RecordSubject`,
-  `Proposal`, `IntentSpec` and the public JSONL projection `LedgerLine`
-  (`ledger/jsonl.rs:20-52`). D4 also requires callers to update exhaustive
-  matches on the action and errors, held outcomes, constructor calls and
-  registry insertions.
-- **Negative**: The mirror of Rhizomorph's numbers is by convention; no
-  compile-time check ties the two types together, so host mapping code carries
-  the risk of drift.
-- **Negative**: Pre-image layout now depends on the action tag. Any reader
-  of stored pre-images outside this crate must read the two trailing `u64`
-  values for tag 6, as `ChainAnchor::from_preimage` does.
+- **Negative**: Rust callers must update the struct literals, exhaustive
+  matches and ticket constructor calls in D4.
+- **Negative**: The host mapping can drift from Rhizomorph's types.
+  No compile-time check ties them together.
+- **Negative**: External pre-image readers must read both words for tag 6.
+  Even a matched 0.2.0 loader and v6 module refuse to continue from a
+  tag-6 head. The two words are trailing bytes to that reader
+  (`binding.rs:335-336,470-477`, `ledger/anchor.rs:96-106,180-188`).
+  Continue with 0.3.0 or roll back before the first repair record.
 - **Negative**: `Proposal` is not made `#[non_exhaustive]` here, so its next
   new field is again a breaking change.
 - **Negative**: The Tier A floor requires a checker even for a low-hazard
@@ -272,25 +312,24 @@ implements D1 to D4 with these tests:
 
 ## Alternatives considered
 
-- **Depend on the Rhizomorph kernel crate.** Rejected: it couples amussis
-  releases to another repository for two integers (D1).
-- **Copy generic `RevisionIdentity<S>` with a model variant now.** Rejected:
-  no flow uses model revisions (D5), so it would publish unused API that
-  HISS-14 then forbids removing.
+- **Depend on the Rhizomorph kernel.** This couples releases for two integers.
+- **Copy generic `RevisionIdentity<S>`.** A model variant adds unused API
+  (D5). Removing it later would break that API (`AGENTS.md:34`).
 - **Put the revision in `TargetResource` text.** The parser rejects empty,
-  oversized or invalid text (`identity.rs:195-208`). Target text has no
+  oversized or invalid text (`identity.rs:40-58,195-202`). Target text has no
   typed revision and the vote never carries it (`engine.rs:733-738`).
 - **Derive the request ID from the intent ID and revision.** This would
   distinguish successive revisions of one intent (`engine.rs:682`), but the
   vote would still omit which asset and revision the checker reviewed
   (`engine.rs:733-738`).
-- **Bump `CONTRACT_VERSION`.** The binary pre-image embeds the version
-  (`ledger/mod.rs:641`) and `read_anchor` compares it (`ledger/anchor.rs:185`).
-  A bump would therefore refuse every old head. JSONL has no version field
-  to tell a reader which layout produced a line (`ledger/jsonl.rs:20-52`).
-- **Write the revision between the names and the principals.** Rejected: the
-  anchor reader would need a second conditional field in the middle of the
-  layout; one trailing field keeps the existing prefix byte-identical.
+- **Per-registry counter.** It restarts with the empty registry on
+  continuation (`engine.rs:243-252`, `registry.rs:85-89`).
+- **Record sequence alone.** Each new chain starts at sequence 1
+  (`ledger/mod.rs:217,259-264`).
+- **Bump `CONTRACT_VERSION`.** This would refuse every old head
+  (`ledger/mod.rs:641`, `ledger/anchor.rs:185`).
+- **Insert the revision before the principals.** Appending both words
+  keeps the existing prefix intact (`ledger/mod.rs:649-652`).
 
 ## Open questions
 
