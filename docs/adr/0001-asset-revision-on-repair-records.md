@@ -223,6 +223,14 @@ reported version (`decision.go:65-66,374,432-437,477-484`,
 `surface.go:101-114`). A v7 loader refuses a v6 module and a v6 loader
 refuses a v7 module.
 
+The stored chain `testdata/v0.1.0-chain.hex` names the interface it was
+written at, and its test stops when the loader speaks another one
+(`released_test.go:140-145`). Keep that file unchanged. Its test then accepts
+a fixed list of interfaces whose records this loader continues, 6 and 7, and
+still compares every byte and continues from the head and from the halted
+record (`released_test.go:165-187`). The 0.3.0 release adds a second file,
+written by `TestWriteReleasedChain` on its tag, with a repair in it.
+
 **Module interface 7.** Use the shared `INPUT` buffer at `amussis_input()`
 (`abi.rs:114-126,214-229`). Today the outcome code drops the ticket
 (`binding.rs:167-172,376-377`). For `RequireApproval`, `amussis_decide`
@@ -328,10 +336,14 @@ Tornus design-release action (`risk.rs:43-54`). Revisit the upstream
   return `StaleVote`, leave the new hold pending and append no record. With
   the live ID, refuse a wrong asset or revision independently, then accept
   the matching vote (`engine.rs:755-760,792-801`).
-- Hold a repair, halt the engine and cast the fully matching vote. It
-  returns `SystemHalted`, seals no vote and leaves the hold. Release the halt
-  inside the window and the same vote is accepted. Run the same case for a
-  non-repair through `adjudicate`.
+- Hold a repair, halt the engine and cast the fully matching vote. It returns
+  `SystemHalted`, seals no vote and leaves the hold. The engine that engaged a
+  halt cannot release it (`engine.rs:416-427`), so continue the chain from the
+  halted head and release there. The new registry is empty
+  (`engine.rs:243-252`): the same vote returns `UnknownRequest`. Open the
+  repair again. The old hold ID returns `StaleVote` and the new one is
+  accepted. Run the halt and the release for a non-repair through `adjudicate`
+  as well, where the vote on the reopened request is accepted.
 - Send a repair vote to a held `FileDeletion` and expect
   `ReviewedRevisionMismatch`.
 - Through Go, draw details 9, 10 and 11 in turn on one engine. The engine
@@ -362,6 +374,11 @@ Tornus design-release action (`risk.rs:43-54`). Revisit the upstream
   `TooLong` from `amussis_adjudicate` (`adjudicate_test.go:342-347`). Check
   the refusal code, unchanged ledger and pending hold. Then accept the exact
   matching vote.
+- Pin the 40 bytes that follow the last checker as a literal in the Rust and
+  in the Go tests: the digest bytes 0 to 31, then asset `0x01020304` as
+  `04 03 02 01` and revision `0x05060708` as `08 07 06 05`. The Go encoder must
+  produce the literal and the Rust decoder must read it, each without the
+  other, so two matching mistakes in byte order cannot pass.
 - Round-trip a sealed repair through JSONL. Assert asset 7 and revision 3.
   Decode a pre-0.3.0 line to the same fields with no revision. Re-encode
   it byte for byte (`ledger/jsonl.rs:142-145,154-155`).
