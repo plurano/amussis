@@ -11,6 +11,8 @@ from the operating-system repository (`aegis-justitia`).
 `crates/amussis-decision-wasm` is the WebAssembly module (eight exported
 functions, three host functions: clock, signer, sink), and `bindings/go`
 (`package decision`) runs it without cgo.
+`crates/amussis-surface-sweep` is an unpublished test helper that finds public
+names missing from integration tests.
 
 ## Name
 
