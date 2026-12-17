@@ -162,6 +162,14 @@ A caller of the engine never sees a hold without an ID.
   level alone (`ledger/mod.rs:430-441`), so an `Approved` repair at Standard
   Tier C would need no checker and contradict D2. The other five actions
   keep their present check, so existing heads still continue.
+- The field fits the memory budget with nothing to spare. Measured on x86-64
+  with Rust 1.99.1 on 2026-12-17, an `AuditRecord` grows from 1016 to 1024
+  bytes when the subject holds an `Option` of a `u32` and a `NonZeroU32`. Two
+  copies of 4096 records are then 8,388,608 bytes, exactly
+  `MAX_RETAINED_AUDIT_BYTES` (`lib.rs:140-147`,
+  `tests/allocation_bounds.rs:172-187`). Any later field in the record needs
+  its own decision on the budget or the window. The longest pre-image grows by
+  16 bytes, from 454 to 470, below `MAX_PREIMAGE_BYTES` of 512 (`lib.rs:150`).
 - In `RecordBody::canonical_preimage`, the byte after the timestamp is the
   status, followed by the action byte and two refusal-reason bytes
   (`ledger/mod.rs:635-651,724-737`). `read_anchor` currently skips all
@@ -374,6 +382,17 @@ Tornus design-release action (`risk.rs:43-54`). Revisit the upstream
   `TooLong` from `amussis_adjudicate` (`adjudicate_test.go:342-347`). Check
   the refusal code, unchanged ledger and pending hold. Then accept the exact
   matching vote.
+- Pin the last 16 bytes of a sealed repair pre-image as a literal for asset
+  `0x01020304` and revision `0x05060708`: `00 00 00 00`, `01 02 03 04`,
+  `00 00 00 00`, `05 06 07 08`. Test writer and anchor reader against it separately,
+  so a swap of the two words on both sides cannot pass.
+- Seal a repair whose intent, agent, maker and both checkers have 64 bytes
+  each and continue from it. Through Go and the module, accept the vote of 237
+  bytes with a 64-byte request ID and two 64-byte checkers. The prefix limit
+  of 197 bytes (`wire.rs:78-81`) holds for the prefix alone.
+- Cast the vote with the live hold ID and the matching revision exactly at the
+  deadline. It returns `ApprovalExpired` and seals no vote
+  (`engine.rs:756-758`). One second earlier it is accepted.
 - Pin the 40 bytes that follow the last checker as a literal in the Rust and
   in the Go tests: the digest bytes 0 to 31, then asset `0x01020304` as
   `04 03 02 01` and revision `0x05060708` as `08 07 06 05`. The Go encoder must
