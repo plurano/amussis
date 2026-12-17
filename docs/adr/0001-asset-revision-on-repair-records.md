@@ -157,7 +157,8 @@ A caller of the engine never sees a hold without an ID.
   status, followed by the action byte and two refusal-reason bytes
   (`ledger/mod.rs:635-651,724-737`). `read_anchor` currently skips all
   four together after reading the timestamp (`ledger/anchor.rs:42-44,176`).
-  Retain status and action. Skip the reason bytes and read the latch.
+  Retain all four for tag 6. For every other tag, retain the action only
+  and read the latch as today.
 - For action tag 6, append exactly two big-endian `u64` words after the
   principals, asset first and revision second. The reader consumes each word
   (`ledger/anchor.rs:153-156`) and checks its conversion to `u32`, refusing
@@ -170,6 +171,17 @@ A caller of the engine never sees a hold without an ID.
   Require principals that fit the status. Use the writer's
   `RecordDraft::is_well_formed`, which calls `RecordPrincipals::fits_decision`
   (`ledger/mod.rs:430-441,556-562,635-638`) and checks the repair's level.
+  Then apply one closing rule to tag 6. Rebuild the `RecordBody` from the
+  values read, encode it with `RecordBody::canonical_preimage` and refuse
+  the head as `AnchorError::Malformed` unless the result equals the input
+  byte for byte. A field with no value in its type ends the read, including
+  an unknown reason tag. `BlockReason` gains a crate-private reader for its
+  two tag bytes (`ledger/mod.rs:724-737`). The two checker fields are read
+  by position: an empty first field with a filled second one is no
+  `CheckerSet`, because the writer puts a sole checker first
+  (`ledger/mod.rs:369-377`). The named refusals above follow from this rule,
+  and it also covers any other spelling the writer cannot produce. Heads of
+  tags 1 to 5 are not rebuilt, so every head read today stays readable.
   Every other action ends at the principals. Both layouts require end of
   input (`ledger/anchor.rs:188`) and use the existing `CONTRACT_VERSION`.
 - `LedgerLine` gains an optional `asset_revision`, defaulted and omitted
@@ -259,18 +271,25 @@ Tornus design-release action (`risk.rs:43-54`). Revisit the upstream
   at Standard Tier C, then at Tier B. Sealing refuses both with
   `PreimageError::Shape`. Anchor reading refuses the same two heads, each
   with its own digest. Tier A with one separate checker seals and continues.
-- Retain an existing non-repair fixture's pre-image digest and continue its
-  chain with `ChainAnchor` (`tests/chain_continuation.rs:286-306,329-343`).
-  Through the bundled v7 module, Go's `Continue` opens a chain head written
-  before tag 6 and appends the next linked record
-  (`bindings/go/decision/continue_test.go:184-198`).
+  Refuse the same way an `Approved` Annex III repair at Tier C and at Tier B
+  with two valid checkers. Its vote is complete, so only the floor refuses
+  it (`risk.rs:106-118`).
+- Commit five pre-image files written by release 0.2.0, one for each action
+  tag 1 to 5, with their digests. The `FileDeletion` file records Standard
+  Tier C, below the floor of its action. The present writer must produce the
+  same bytes for each, and `ChainAnchor` must continue each
+  (`tests/chain_continuation.rs:286-306,329-343`). Go's `Continue` opens the
+  same five files through the bundled v7 module and appends the next linked
+  record. The present Go test writes its head with the module under test
+  (`bindings/go/decision/continue_test.go:184-198`), so it cannot notice a
+  change made to writer and reader together.
 - At `ApprovalTicket::new` and independently at `PendingRegistry::insert`,
   refuse a repair with no revision and `FileDeletion` with one. Supply the
   malformed tickets directly to the insertion tests.
 - Match the ID of each ticket the engine returns to the sealed pending
   digest, including a non-repair. A ticket inserted into a standalone
-  `PendingRegistry` reports `None` until it is bound. Refuse binding to unknown, decided, expired or bound requests.
-  Fail sealing and assert that no ticket is returned or left pending.
+  `PendingRegistry` reports `None` until it is bound. Refuse binding to
+  unknown, decided, expired or bound requests. Fail sealing and assert that no ticket is returned or left pending.
 - Extend `tests/registry_lifecycle.rs:38-64,70-88`. Refuse a plain vote on
   a repair. Decide a hold at revision 3, reopen its request at revision 4
   and refuse the delayed revision-3 vote. Separately, expire a hold and
@@ -289,6 +308,10 @@ Tornus design-release action (`risk.rs:43-54`). Revisit the upstream
   and agent. Also refuse each malformed identifier with the other valid
   (`ledger/anchor.rs:178-183`, `identity.rs:40-58`). Refuse an `Approved`
   tag-6 head with valid names and words, empty principals and its own digest.
+  Refuse one whose only checker stands in the second field, one with an
+  unknown reason tag and one with an unknown second reason byte. Then change
+  each byte of a valid tag-6 head in turn, each under its own digest. Every
+  head that is still accepted must encode to exactly the bytes given.
   A v6-layout reader fixture must refuse the valid tag-6 head.
 - Pass a digest with 32 distinct bytes from the module to Go and back.
   Compare every byte in each direction. Refuse repair payloads one byte
@@ -296,8 +319,8 @@ Tornus design-release action (`risk.rs:43-54`). Revisit the upstream
   capacity or with the length `u32::MAX`. All five return
   `Refusal::Adjudication`, while the same two oversized lengths still return
   `TooLong` from `amussis_adjudicate` (`adjudicate_test.go:342-347`). Check
-  the refusal code,
-  unchanged ledger and pending hold. Then accept the exact matching vote.
+  the refusal code, unchanged ledger and pending hold. Then accept the exact
+  matching vote.
 - Round-trip a sealed repair through JSONL. Assert asset 7 and revision 3.
   Decode a pre-0.3.0 line to the same fields with no revision. Re-encode
   it byte for byte (`ledger/jsonl.rs:142-145,154-155`).
