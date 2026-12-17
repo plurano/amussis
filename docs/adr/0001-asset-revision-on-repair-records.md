@@ -197,8 +197,9 @@ New variants break exhaustive matches on `ActionType`, `IntentError`,
 `oversight.rs:18`, `registry.rs:43`). Mark the intent and oversight errors
 `#[non_exhaustive]`. Ticket construction gains a parameter, becomes fallible
 and ceases to be a `const fn` (`oversight.rs:189-204`). Read the digest
-from the ticket the engine returns via `hold_id()`. Registry insertion keeps its signature
-(`registry.rs:147-151`). Ship with a `!` subject and a `Migration:` footer.
+from the ticket the engine returns via `hold_id()`. Registry insertion keeps
+its signature (`registry.rs:147-151`). Ship with a `!` subject and a
+`Migration:` footer.
 Mark `ActionType` and `RecordSubject` `#[non_exhaustive]` and add
 `RecordSubject::new` so later additions are append-only.
 
@@ -289,7 +290,8 @@ Tornus design-release action (`risk.rs:43-54`). Revisit the upstream
 - Match the ID of each ticket the engine returns to the sealed pending
   digest, including a non-repair. A ticket inserted into a standalone
   `PendingRegistry` reports `None` until it is bound. Refuse binding to
-  unknown, decided, expired or bound requests. Fail sealing and assert that no ticket is returned or left pending.
+  unknown, decided, expired or bound requests. Fail sealing
+  and assert that no ticket is returned or left pending.
 - Extend `tests/registry_lifecycle.rs:38-64,70-88`. Refuse a plain vote on
   a repair. Decide a hold at revision 3, reopen its request at revision 4
   and refuse the delayed revision-3 vote. Separately, expire a hold and
