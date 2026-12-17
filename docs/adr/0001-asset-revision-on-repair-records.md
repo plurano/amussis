@@ -114,12 +114,16 @@ The digest needs no stored counter.
    the request ID, hold ID and time. It refuses unknown, decided, expired
    or already bound requests. Return the updated ticket in `RequireApproval`
    (`outcome.rs:127-128`, `oversight.rs:219-223`).
-   Every held ticket carries a `HoldId`. Only repair votes require it.
+   `ApprovalTicket::hold_id()` returns `Option<HoldId>`, and construction
+   starts it at `None`. Every ticket the engine returns carries an ID. A
+   `PendingRegistry` a caller fills directly can return an unbound ticket
+   (`registry.rs:147-160,189-194`). Nothing sealed that hold, so no vote
+   can name it. Only repair votes require the ID.
 
 A failed seal already releases the hold and blocks the action
 (`engine.rs:634-644,711-717`). Do the same for the new hold if binding fails.
 `decide` takes `&mut self` (`engine.rs:572-583`). No vote can intervene.
-The caller never sees a hold without an ID.
+A caller of the engine never sees a hold without an ID.
 
 **Votes.**
 
@@ -144,6 +148,11 @@ The caller never sees a hold without an ID.
   for every subject, so a missing repair revision or a revision on another
   action fails sealing with `PreimageError::Shape` (`ledger/mod.rs:541-562`,
   `ledger/mod.rs:635-638`).
+  For a repair it also refuses a recorded level whose tier is below
+  `ActionType::minimum_tier()`. Today `fits_decision` judges the recorded
+  level alone (`ledger/mod.rs:430-441`), so an `Approved` repair at Standard
+  Tier C would need no checker and contradict D2. The other five actions
+  keep their present check, so existing heads still continue.
 - In `RecordBody::canonical_preimage`, the byte after the timestamp is the
   status, followed by the action byte and two refusal-reason bytes
   (`ledger/mod.rs:635-651,724-737`). `read_anchor` currently skips all
@@ -160,7 +169,7 @@ The caller never sees a hold without an ID.
   level, maker and both checker fields now skipped (`ledger/anchor.rs:178-183`).
   Require principals that fit the status. Use the writer's
   `RecordDraft::is_well_formed`, which calls `RecordPrincipals::fits_decision`
-  (`ledger/mod.rs:430-441,556-562,635-638`).
+  (`ledger/mod.rs:430-441,556-562,635-638`) and checks the repair's level.
   Every other action ends at the principals. Both layouts require end of
   input (`ledger/anchor.rs:188`) and use the existing `CONTRACT_VERSION`.
 - `LedgerLine` gains an optional `asset_revision`, defaulted and omitted
@@ -176,7 +185,7 @@ New variants break exhaustive matches on `ActionType`, `IntentError`,
 `oversight.rs:18`, `registry.rs:43`). Mark the intent and oversight errors
 `#[non_exhaustive]`. Ticket construction gains a parameter, becomes fallible
 and ceases to be a `const fn` (`oversight.rs:189-204`). Read the digest
-from the held ticket via `hold_id()`. Registry insertion keeps its signature
+from the ticket the engine returns via `hold_id()`. Registry insertion keeps its signature
 (`registry.rs:147-151`). Ship with a `!` subject and a `Migration:` footer.
 Mark `ActionType` and `RecordSubject` `#[non_exhaustive]` and add
 `RecordSubject::new` so later additions are append-only.
@@ -243,6 +252,13 @@ Tornus design-release action (`risk.rs:43-54`). Revisit the upstream
   revisionless repair and a non-repair with a revision. Both refuse each
   input (`proposal.rs:93-96,138-148`). Sealing refuses both record shapes
   (`ledger/mod.rs:635-638`).
+- Call `ActionIntent::new` with a caller-built `IntentSpec` of each shape.
+  Both return `IntentError::AssetRevisionMismatch` (`intent.rs:63`). The
+  decode tests stop before the constructor and cannot cover it.
+- Seal an `Approved` repair with a valid revision and a maker but no checker
+  at Standard Tier C, then at Tier B. Sealing refuses both with
+  `PreimageError::Shape`. Anchor reading refuses the same two heads, each
+  with its own digest. Tier A with one separate checker seals and continues.
 - Retain an existing non-repair fixture's pre-image digest and continue its
   chain with `ChainAnchor` (`tests/chain_continuation.rs:286-306,329-343`).
   Through the bundled v7 module, Go's `Continue` opens a chain head written
@@ -251,8 +267,9 @@ Tornus design-release action (`risk.rs:43-54`). Revisit the upstream
 - At `ApprovalTicket::new` and independently at `PendingRegistry::insert`,
   refuse a repair with no revision and `FileDeletion` with one. Supply the
   malformed tickets directly to the insertion tests.
-- Match each held ticket's ID to the sealed pending digest, including a
-  non-repair. Refuse binding to unknown, decided, expired or bound requests.
+- Match the ID of each ticket the engine returns to the sealed pending
+  digest, including a non-repair. A ticket inserted into a standalone
+  `PendingRegistry` reports `None` until it is bound. Refuse binding to unknown, decided, expired or bound requests.
   Fail sealing and assert that no ticket is returned or left pending.
 - Extend `tests/registry_lifecycle.rs:38-64,70-88`. Refuse a plain vote on
   a repair. Decide a hold at revision 3, reopen its request at revision 4
@@ -275,7 +292,11 @@ Tornus design-release action (`risk.rs:43-54`). Revisit the upstream
   A v6-layout reader fixture must refuse the valid tag-6 head.
 - Pass a digest with 32 distinct bytes from the module to Go and back.
   Compare every byte in each direction. Refuse repair payloads one byte
-  short, one byte long or with revision zero. Check the refusal code,
+  short, one byte long, with revision zero, one byte above the `INPUT`
+  capacity or with the length `u32::MAX`. All five return
+  `Refusal::Adjudication`, while the same two oversized lengths still return
+  `TooLong` from `amussis_adjudicate` (`adjudicate_test.go:342-347`). Check
+  the refusal code,
   unchanged ledger and pending hold. Then accept the exact matching vote.
 - Round-trip a sealed repair through JSONL. Assert asset 7 and revision 3.
   Decode a pre-0.3.0 line to the same fields with no revision. Re-encode
