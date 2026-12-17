@@ -134,12 +134,21 @@ A caller of the engine never sees a hold without an ID.
   through `DecisionError::Oversight` (`engine.rs:733-738,755-760`,
   `error.rs:30-32`).
 - `DecisionEngine::adjudicate_repair` takes the request ID, `HoldId`, panel,
-  vote and reviewed `AssetRevision`. It looks up the live repair by request
-  ID and checks the hold ID first. A late vote for the expired hold returns
-  `OversightError::StaleVote`, even if both asset and revision still match.
-  A wrong hold ID or either wrong reviewed number leaves the live hold
-  pending and seals no vote. A match proceeds through the deadline, panel
-  and recording checks (`engine.rs:755-760,788-814`).
+  vote and reviewed `AssetRevision`. Both vote methods run one private path
+  (`engine.rs:733-763`), so the new one cannot miss a guard of the old one.
+  The path refuses with `SystemHalted` first while the latch is engaged,
+  then reads the clock and halts if that fails. A halt leaves holds in the
+  registry, so a matching repair vote must not pass it. The repair method
+  adds only the two checks below. It looks up the live repair by request
+  ID and checks the hold ID first. A wrong hold ID returns
+  `OversightError::StaleVote`. So does a late vote for an expired hold whose
+  request was opened again, even if asset and revision still match. A reviewed
+  value that differs from the ticket's `asset_revision()` returns
+  `OversightError::ReviewedRevisionMismatch`. That covers either wrong number,
+  and a repair vote on a hold of another action, whose ticket has no revision.
+  Each refusal leaves the live hold pending and seals no vote. A match
+  proceeds through the deadline, panel and recording checks
+  (`engine.rs:755-760,788-814`).
 
 **Records.**
 
@@ -254,6 +263,22 @@ including a short or long payload or revision zero, with
 buffer capacity, before the usual `TooLong` check (`abi.rs:275-279`).
 Seal nothing on refusal. Leave the live hold pending.
 
+A well-formed repair vote answers with the classes of `amussis_adjudicate`
+(`binding.rs:383-413`): `Allow` or `Rejected` when it is recorded and
+otherwise `NotAdjudicated` with a detail. Details 1 to 8 keep their meaning
+(`binding.rs:70-92`). Interface 7 adds three, in Rust and Go alike:
+
+| Detail | Rust `Unadjudicated` | Go | Engine error |
+| ---: | :--- | :--- | :--- |
+| 9 | `Stale` | `UnadjudicatedStale` | `StaleVote` |
+| 10 | `RevisionMismatch` | `UnadjudicatedRevisionMismatch` | `ReviewedRevisionMismatch` |
+| 11 | `RevisionRequired` | `UnadjudicatedRevisionRequired` | `ReviewedRevisionRequired` |
+
+`amussis_adjudicate` answers 11 for a plain vote on a held repair. Go's
+`validNotAdjudicated` accepts 1 to 11 (`outcome.go:214-219`). Without that
+change Go would take a stale vote for a broken module and refuse every later
+call (`decision.go:609-612`). The halt byte follows the present rule.
+
 **D5. Model revisions are out of scope.** The exhaustive action set has no
 Tornus design-release action (`risk.rs:43-54`). Revisit the upstream
 `ModelRevision` alias when a proposal approves a design-model change.
@@ -275,12 +300,14 @@ Tornus design-release action (`risk.rs:43-54`). Revisit the upstream
   Refuse the same way an `Approved` Annex III repair at Tier C and at Tier B
   with two valid checkers. Its vote is complete, so only the floor refuses
   it (`risk.rs:106-118`).
-- Commit five pre-image files written by release 0.2.0, one for each action
-  tag 1 to 5, with their digests. The `FileDeletion` file records Standard
+- Commit five whole record frames written by release 0.2.0, one for each
+  action tag 1 to 5. A frame holds the pre-image, digest, key ID and
+  signature, and `FrameParts::split` refuses one without the last two
+  (`wire.rs:152-176`). The `FileDeletion` file records Standard
   Tier C, below the floor of its action. The present writer must produce the
-  same bytes for each, and `ChainAnchor` must continue each
+  same pre-image for each, and `ChainAnchor` must continue each
   (`tests/chain_continuation.rs:286-306,329-343`). Go's `Continue` opens the
-  same five files through the bundled v7 module and appends the next linked
+  same five frames through the bundled v7 module and appends the next linked
   record. The present Go test writes its head with the module under test
   (`bindings/go/decision/continue_test.go:184-198`), so it cannot notice a
   change made to writer and reader together.
@@ -301,20 +328,32 @@ Tornus design-release action (`risk.rs:43-54`). Revisit the upstream
   return `StaleVote`, leave the new hold pending and append no record. With
   the live ID, refuse a wrong asset or revision independently, then accept
   the matching vote (`engine.rs:755-760,792-801`).
+- Hold a repair, halt the engine and cast the fully matching vote. It
+  returns `SystemHalted`, seals no vote and leaves the hold. Release the halt
+  inside the window and the same vote is accepted. Run the same case for a
+  non-repair through `adjudicate`.
+- Send a repair vote to a held `FileDeletion` and expect
+  `ReviewedRevisionMismatch`.
+- Through Go, draw details 9, 10 and 11 in turn on one engine. The engine
+  still answers after each, and after the third the matching vote is
+  accepted. Detail 12 is still refused as no outcome of the module.
 - Anchor tests extend `tests/chain_continuation.rs:511-513,528-532`. Accept a
-  tag-6 head with both words. Give each malformed head its own digest. Test
-  each refusal separately for a missing word, an extra byte, revision zero,
-  asset above `u32::MAX`, revision above `u32::MAX`, status `HaltEngaged`,
-  status `HaltReleased`, and a trailing byte on a legacy action. Refuse an
-  `Approved` tag-6 head with valid words, its own digest and empty intent
-  and agent. Also refuse each malformed identifier with the other valid
-  (`ledger/anchor.rs:178-183`, `identity.rs:40-58`). Refuse an `Approved`
-  tag-6 head with valid names and words, empty principals and its own digest.
-  Refuse one whose only checker stands in the second field, one with an
-  unknown reason tag and one with an unknown second reason byte. Then change
-  each byte of a valid tag-6 head in turn, each under its own digest. Every
-  head that is still accepted must encode to exactly the bytes given.
-  A v6-layout reader fixture must refuse the valid tag-6 head.
+  tag-6 head with both words. Accept a sealed `Halted` repair that carries
+  `KillswitchEngaged` and its halt reason, and assert that the chain
+  continues halted (`engine.rs:594-596`).
+  Give each malformed head its own digest. Test each refusal separately for a
+  missing word, an extra byte, revision zero, asset above `u32::MAX`, revision
+  above `u32::MAX`, status `HaltEngaged`, status `HaltReleased`, and a
+  trailing byte on a legacy action. Refuse an `Approved` tag-6 head with valid
+  words, its own digest and empty intent and agent. Also refuse each malformed
+  identifier with the other valid (`ledger/anchor.rs:178-183`,
+  `identity.rs:40-58`). Refuse an `Approved` tag-6 head with valid names and
+  words, empty principals and its own digest. Refuse one whose only checker
+  stands in the second field, one with an unknown reason tag and one with an
+  unknown second reason byte. Then change each byte of a valid tag-6 head in
+  turn, each under its own digest. Every head that is still accepted must
+  encode to exactly the bytes given. A v6-layout reader fixture must refuse
+  the valid tag-6 head.
 - Pass a digest with 32 distinct bytes from the module to Go and back.
   Compare every byte in each direction. Refuse repair payloads one byte
   short, one byte long, with revision zero, one byte above the `INPUT`
