@@ -6,12 +6,12 @@
 from __future__ import annotations
 
 import io
-import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import lock_bounds
@@ -40,7 +40,7 @@ class LockBoundsTests(unittest.TestCase):
         """Capture the exit status and diagnostics from the command line."""
         if lock is not None:
             self.path.write_bytes(lock.encode("utf-8"))
-        self.run_stub.return_value = subprocess.CompletedProcess([], code, output, stderr)
+        self.run_stub.return_value = SimpleNamespace(returncode=code, stdout=output, stderr=stderr)
         errors = io.StringIO()
         argv = ["lock_bounds.py", "env/python", str(self.path)]
         with patch.object(sys, "argv", argv), redirect_stderr(errors), redirect_stdout(io.StringIO()):
@@ -123,7 +123,7 @@ class LockBoundsTests(unittest.TestCase):
 
     def test_missing_interpreter_or_timeout(self) -> None:
         """A missing interpreter or an expired deadline exits 2."""
-        for error in [FileNotFoundError("missing"), subprocess.TimeoutExpired("pip", 60)]:
+        for error in [FileNotFoundError("missing"), toolkit.subprocess.TimeoutExpired("pip", 60)]:
             with self.subTest(error=error):
                 self.run_stub.side_effect = error
                 status, errors = self.invoke(LOCK, 1, MCP)
@@ -137,12 +137,12 @@ class RunCommandTests(unittest.TestCase):
     def test_allowed_exit_codes(self) -> None:
         """Exit 1 passes only when the caller allows it; exit 2 never does here."""
         with patch("toolkit.subprocess.run") as run:
-            run.return_value = subprocess.CompletedProcess([], 1, MCP, "")
+            run.return_value = SimpleNamespace(returncode=1, stdout=MCP, stderr="")
             with self.assertRaisesRegex(toolkit.CheckError, "exited 1"):
                 toolkit.run_command(["stub"], Path(), 60)
             result = toolkit.run_command(["stub"], Path(), 60, allowed_exit_codes=(0, 1))
             self.assertIs(result, run.return_value)
-            run.return_value = subprocess.CompletedProcess([], 2, "", "failed")
+            run.return_value = SimpleNamespace(returncode=2, stdout="", stderr="failed")
             with self.assertRaisesRegex(toolkit.CheckError, "exited 2"):
                 toolkit.run_command(["stub"], Path(), 60, allowed_exit_codes=(0, 1))
 
