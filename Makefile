@@ -360,25 +360,141 @@ verify-hook-scripts:
 # verify-hook-scripts holds to the engine. The check is an allow-list: every
 # line is blank, a comment, the document start, the exclude_paths key or one of
 # its items, and every item names a hook script, a rendered file or a rendered
-# tree as name/**. Two planted copies have to be refused: one that also
-# excludes src/lib.rs, and one that adds another key.
+# tree as name/**. An excluded file, unlike a rendered tree, is a declared
+# exception: the one comment `MEL C, ends YYYY-MM-DD` names the last day of the
+# file exclusions, and the check fails from the day after. The date must end
+# the line or be followed by whitespace. CODACY_TODAY is set by the tests only.
+# Date fixtures cover the last day, the day after, a missing date, a trailing
+# digit or letter, an out-of-range day and month, February 30, day zero, and
+# February 29 in leap and common years. These fixtures still run once the
+# file excludes only trees. A missing fixture directory must fail setup.
+# The check decides once whether .codacy.yml exists and reads it once if it
+# does. The presence flag and text start empty regardless of the environment.
+# The read keeps NUL bytes visible. The check refuses NUL bytes, byte 001, and
+# empty or blank paths. The file as it stands must hold on its own last day.
+# Planted copies that exclude src/lib.rs, add another key or add an empty or
+# blank item must fail. The last-day check and these plants use the text of
+# that one read. A fixture with a NUL in the key must fail.
 CODACY_EXCLUDABLE := $(addprefix .config/lefthook/scripts/,$(HOOK_SCRIPTS)) \
     $(foreach p,$(RENDERED_FILES),$(firstword $(subst =, ,$(p)))) $(addsuffix /**,$(RENDERED_TREES))
+CODACY_TODAY ?= $(shell date -u +%Y-%m-%d)
+CODACY_END := s/^[[:space:]]*\#.*MEL C, ends ([0-9]{4}-[0-9]{2}-[0-9]{2})([[:space:]].*)?$$/\1/p
 verify-codacy:
-	@check() { test -f "$$1" || return 0; \
-		if grep -vE '^[[:space:]]*(#.*)?$$|^---$$|^exclude_paths:$$|^[[:space:]]+- ' "$$1" >&2; then \
-		printf 'FAIL: %s holds a line other than a comment, exclude_paths or one of its items\n' "$$1" >&2; \
-		return 1; fi; allowed=' $(CODACY_EXCLUDABLE) '; \
-		grep -E '^[[:space:]]+- ' "$$1" | sed -E 's/^[[:space:]]+-[[:space:]]+//; s/^"(.*)"$$/\1/' \
-		| { bad=0; while IFS= read -r p; do case "$$allowed" in *" $$p "*) ;; *) bad=1; \
-		printf 'FAIL: %s excludes %s, which no equality check here holds to the engine\n' "$$1" "$$p" >&2;; \
-		esac; done; exit $$bad; }; }; \
-	check .codacy.yml || exit 1; \
-	for plant in '  - "src/lib.rs"' 'engines: {}'; do dir=$$(mktemp -d) \
-		&& { cat .codacy.yml; printf '%s\n' "$$plant"; } > "$$dir/codacy.yml" \
-		&& status=0 && check "$$dir/codacy.yml" 2>/dev/null || status=$$?; rm -rf "$$dir"; \
-		test "$$status" -eq 1 || { printf 'FAIL: the planted line %s was not refused: the check exited %s, not 1\n' \
-		"$$plant" "$$status" >&2; exit 1; }; done
+	@read_fail() { printf 'FAIL: cannot read %s\n' "$$1" >&2; }; \
+	read_codacy() { LC_ALL=C tr '\000' '\001' < "$$1"; }; \
+	end_date() { \
+		dates=$$(printf '%s\n' "$$1" | sed -n -E '$(CODACY_END)') || return 1; \
+		printf '%s\n' "$$dates" | awk -F- 'NR == 1 && NF == 3 { \
+			split("31 28 31 30 31 30 31 31 30 31 30 31", days, " "); \
+			year = $$1 + 0; month = $$2 + 0; day = $$3 + 0; \
+			if (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) days[2] = 29; \
+			if (year > 0 && month >= 1 && month <= 12 && day >= 1 && day <= days[month]) valid = $$0; \
+		} END { if (NR == 1 && valid != "") print valid; }'; \
+	}; \
+	check() { \
+		case "$$2" in \
+			*"$$nul_byte"*) printf 'FAIL: %s holds a NUL byte or byte 001\n' "$$1" >&2; return 1;; \
+		esac; \
+		grep_status=0; \
+		printf '%s\n' "$$2" | grep -vE '^[[:space:]]*(#.*)?$$|^---$$|^exclude_paths:$$|^[[:space:]]+- ' >&2 \
+			|| grep_status=$$?; \
+		case "$$grep_status" in \
+			1) ;; \
+			0) printf 'FAIL: %s holds a line other than a comment, exclude_paths or one of its items\n' "$$1" >&2; \
+				return 1;; \
+			*) read_fail "$$1"; return 1;; \
+		esac; \
+		items=$$(printf '%s\n' "$$2" | grep -E '^[[:space:]]+- ') || case $$? in \
+			1) return 0;; *) read_fail "$$1"; return 1;; esac; \
+		allowed=' $(CODACY_EXCLUDABLE) '; \
+		paths=$$(printf '%s\n' "$$items" | sed -E '/^[[:space:]]+- /!d; s/^[[:space:]]+-[[:space:]]+/ /; s/^ "(.*)"$$/ \1/') \
+			|| { read_fail "$$1"; return 1; }; \
+		printf '%s\n' "$$paths" | { \
+			bad=0; \
+			while IFS= read -r p; do \
+				case "$$p" in \
+					*[![:space:]]*) ;; \
+					*) printf 'FAIL: %s excludes an empty path\n' "$$1" >&2; bad=1; continue;; \
+				esac; \
+				case "$$allowed" in \
+					*"$$p "*) ;; \
+					*) printf 'FAIL: %s excludes %s, which no equality check here holds to the engine\n' \
+						"$$1" "$${p# }" >&2; bad=1;; \
+				esac; \
+			done; \
+			exit $$bad; \
+		} || return 1; \
+		printf '%s\n' "$$items" | grep -vE '/\*\*"?[[:space:]]*$$' >/dev/null || case $$? in \
+			1) return 0;; *) read_fail "$$1"; return 1;; esac; \
+		ends=$$(end_date "$$2") || { read_fail "$$1"; return 1; }; \
+		test -n "$$ends" || { \
+			printf 'FAIL: %s excludes a file but names no single end date as "MEL C, ends YYYY-MM-DD"\n' "$$1" >&2; \
+			return 1; }; \
+		today_month_day=$${3#*-}; ends_month_day=$${ends#*-}; \
+		test "$${3%%-*}$${today_month_day%-*}$${today_month_day#*-}" \
+			-le "$${ends%%-*}$${ends_month_day%-*}$${ends_month_day#*-}" || { \
+		printf 'FAIL: the file exclusions of %s ended on %s; drop them or renew the date with a reason\n' \
+		"$$1" "$$ends" >&2; return 1; }; }; \
+	setup_fail() { printf 'FAIL: %s failed for fixture %s\n' "$$1" "$$label" >&2; exit 1; }; \
+	fixture() ( \
+		label=$$1; day=$$2; want=$$3; want_message=$$4; relative=$$5; shift 5; \
+		dir=$$(mktemp -d) || setup_fail mktemp; \
+		trap 'rm -rf "$$dir" || setup_fail cleanup' 0; \
+		trap 'exit 1' HUP INT TERM; \
+		file="$$dir/$$relative"; \
+		"$$@" > "$$file" || setup_fail write; \
+		text=$$(read_codacy "$$file") || setup_fail read; \
+		status=0; output=$$(check "$$file" "$$text" "$$day" 2>&1) || status=$$?; \
+		test "$$status" -eq "$$want" || { printf \
+			'FAIL: fixture %s checked on %s exited %s, expected %s\n' \
+			"$$label" "$$day" "$$status" "$$want" >&2; exit 1; }; \
+		test -z "$$want_message" || test "$$output" = "FAIL: $$file $$want_message" || { \
+			printf 'FAIL: fixture %s expected "%s", got:\n%s\n' \
+				"$$label" "$$want_message" "$$output" >&2; exit 1; }; \
+	); \
+	write_date() { printf 'exclude_paths:\n  # MEL C, ends %s\n  - "%s"\n' \
+		"$$1" '$(firstword $(CODACY_EXCLUDABLE))' || setup_fail printf; }; \
+	write_plant() { printf '%s\n' "$$codacy_text" "$$1" || setup_fail printf; }; \
+	write_nul() { printf 'exclude\000_paths:\n  - "%s/**"\n' \
+		'$(firstword $(RENDERED_TREES))' || setup_fail printf; }; \
+	nul_byte=$$(printf '\001') || exit 1; \
+	have_codacy=; codacy_text=; \
+	if test -f .codacy.yml; then \
+		codacy_text=$$(read_codacy .codacy.yml) || { read_fail .codacy.yml; exit 1; }; \
+		have_codacy=1; \
+		check .codacy.yml "$$codacy_text" '$(CODACY_TODAY)' || exit 1; \
+	fi; \
+	printf '%s\n' \
+		'1970-01-01 1970-01-01 0' \
+		'1970-01-01 1970-01-02 1' \
+		'never 1970-01-01 1' \
+		'2026-12-130 1970-01-01 1' \
+		'2026-12-13x 1970-01-01 1' \
+		'2026-12-99 1970-01-01 1' \
+		'1970-02-30 1970-01-01 1' \
+		'1970-13-01 1970-01-01 1' \
+		'1970-01-00 1969-12-31 1' \
+		'1971-02-29 1970-01-01 1' \
+		'1972-02-29 1972-02-29 0' \
+	| while read -r end day want; do \
+		fixture "ending $$end" "$$day" "$$want" '' codacy.yml write_date "$$end" || exit 1; \
+	done || exit 1; \
+	setup_status=0; \
+	setup_output=$$(fixture 'missing parent' 1970-01-01 1 '' missing/codacy.yml write_date 1970-01-01 2>&1) \
+		|| setup_status=$$?; \
+	case "$$setup_status:$$setup_output" in \
+		1:*'FAIL: write failed for fixture missing parent') ;; \
+		*) printf 'FAIL: the setup failure plant exited %s with output:\n%s\n' "$$setup_status" "$$setup_output" >&2; \
+			exit 1;; \
+	esac; \
+	fixture 'NUL in key' '$(CODACY_TODAY)' 1 'holds a NUL byte or byte 001' codacy.yml write_nul || exit 1; \
+	test -n "$$have_codacy" || exit 0; \
+	last=$$(end_date "$$codacy_text") || { read_fail .codacy.yml; exit 1; }; \
+	check .codacy.yml "$$codacy_text" "$$last" || { printf 'FAIL: .codacy.yml does not hold on its last day %s\n' "$$last" >&2; \
+		exit 1; }; \
+	for plant in '  - "src/lib.rs"' 'engines: {}' '  - ""' '  - " "' '  - '; do \
+		fixture "line $$plant" '$(CODACY_TODAY)' 1 '' codacy.yml write_plant "$$plant" || exit 1; \
+	done
 
 # Praetor declared verification; existing project recipes remain unchanged.
 # Praetor ships one binary under two names; resolve whichever is installed.

@@ -19,15 +19,15 @@ expires = "2027-01-09"
 rule = "vulnerability"
 path = "tools/semgrep/requirements.txt"
 advisories = ["CVE-2026-116684", "CVE-2026-116685", "CVE-2026-116686", "CVE-2026-59951", "CVE-2026-114603", "CVE-2026-126360"]
-reason = "semgrep 1.182.1 and 1.185.0 pin mcp==1.29.0 and opentelemetry-api~=1.37.0, preventing a lockable fix; the gate runs only offline semgrep scan, with no MCP server, inbound HTTP or traceparent parsing, so the vulnerable code is not in the execution path; MEL C, 10 days"
-expires = "2026-11-27"
+reason = "semgrep 1.186.0 to 1.188.0 all pin mcp==1.29.0, and mcp fixes CVE-2026-116684, -116685, -116686 and -59951 only in 1.30.0, so no semgrep release locks a fixed mcp; semgrep 1.188.0 of 2026-12-02 moves to opentelemetry-api~=1.45.2, which fixes CVE-2026-114603 and CVE-2026-126360, and reaches this lock through Renovate once the 3-day minimum release age of the horistes preset has passed; the gate runs only offline semgrep scan, with no MCP server, inbound HTTP or traceparent parsing, so the vulnerable code is not in the execution path; renewed 2026-12-03, MEL C, 10 days"
+expires = "2026-12-13"
 
 [[exception]]
 rule = "ruff"
 path = ".config/lefthook/scripts/common.py"
 codes = ["S603", "S607"]
-reason = "engine-rendered hook runner held byte-equal to the pinned engine source; it starts argv lists without a shell from fixed executable names; the finding goes to the engine; MEL C, 10 days"
-expires = "2026-11-27"
+reason = "engine-rendered hook runner held byte-equal to the pinned engine source; on 2026-12-03 the engine main branch holds the same file, last changed 2026-11-17, so a local edit breaks that equality; it starts argv lists without a shell from fixed executable names; the finding goes to the engine; renewed 2026-12-03, MEL C, 10 days"
+expires = "2026-12-13"
 
 [[exception]]
 rule = "private-id"
