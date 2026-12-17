@@ -20,6 +20,7 @@ path = [
     "examples/go-consumer/go.sum",
     "tools/notices/refused/Cargo.lock",
     "renovate.json",
+    "tools/semgrep/overrides.txt",
     "tools/semgrep/requirements.in",
     "tools/semgrep/requirements.txt",
     "tools/ruff/requirements.in",
