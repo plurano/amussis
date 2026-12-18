@@ -29,7 +29,7 @@ export npm_config_offline := true
 
 .PHONY: verify verify-settings verify-exceptions verify-origin verify-rust verify-package verify-wasm verify-regenerate verify-go
 .PHONY: verify-go-lint verify-readme
-.PHONY: verify-notices verify-licences verify-reuse verify-secrets verify-signoff verify-message-ids fetch
+.PHONY: verify-notices verify-licences verify-reuse verify-secrets verify-holder-line verify-message-ids fetch
 .PHONY: verify-ruff verify-semgrep verify-trivy verify-tools verify-semver
 .PHONY: verify-engine-plants verify-api-plant verify-hook-scripts verify-codacy
 
@@ -43,11 +43,11 @@ verify-all: verify verify-engine-plants
 
 # This workspace's own checks; they need no engine.
 verify: verify-settings verify-exceptions verify-origin verify-rust verify-package verify-wasm verify-regenerate verify-go \
-		verify-go-lint verify-readme verify-notices verify-licences verify-reuse verify-secrets verify-signoff verify-message-ids \
+		verify-go-lint verify-readme verify-notices verify-licences verify-reuse verify-secrets verify-holder-line verify-message-ids \
 		verify-tools verify-ruff verify-semgrep verify-trivy verify-semver verify-codacy
 	@printf '%s\n' 'PASS: settings, exceptions, origin names, crate gate, packed crate, module, Go binding,' \
 		'Go linter, README Go blocks, third-party notices, dependency licences, licence headers, secrets,' \
-		'sign-off check, scanner tool tests, ruff, semgrep and trivy scanner checks, Rust API against the last release,' \
+		'holder lines, scanner tool tests, ruff, semgrep and trivy scanner checks, Rust API against the last release,' \
 		'Codacy exclusions.'
 
 # The shared toolchain and lint settings equal the record in
@@ -251,11 +251,12 @@ verify-secrets:
 		"$$status" >&2; exit 1; }
 	@printf '%s\n' 'PASS: the planted token is found.'
 
-# The sign-off check CI runs on a pull request's commits. The selftest builds
-# a scratch history and requires an unsigned commit to be refused and a signed
-# range to pass.
-verify-signoff:
-	python3 -B tools/signoff_check.py selftest
+# Every copyright holder line that names the maintainer reads the one agreed
+# literal; files another source writes are named in exceptions.toml. The
+# selftest plants a wrong address, case and REUSE.toml entry first.
+verify-holder-line:
+	python3 -B tools/holder_line.py selftest
+	python3 -B tools/holder_line.py check
 
 # Private plan identifiers must stay out of public messages and history.
 # The selftest plants synthetic identifiers before checking history.

@@ -115,7 +115,7 @@ SPDX-License-Identifier = "MIT"
 path = ["tools/figures/dist/**"]
 precedence = "override"
 SPDX-FileCopyrightText = [
-    "2026 Lusoris <lusoris@proton.me>",
+    "2026 Lusoris <lusoris@pm.me>",
     "2025 Vectorize AI, Inc.",
     "Meta Platforms, Inc. and affiliates",
 ]
