@@ -39,6 +39,8 @@ from the operating-system repository (`aegis-justitia`).
 `crates/amussis-decision-wasm` is the WebAssembly module (eight exported
 functions, three host functions: clock, signer, sink), and `bindings/go`
 (`package decision`) runs it without cgo.
+`crates/amussis-surface-sweep` is an unpublished test helper that finds public
+names missing from integration tests.
 
 **[Documentation](https://plurano.github.io/amussis/)** · [Documentation source](docs/index.md)
 
@@ -122,6 +124,7 @@ flowchart TD
 | `crates/` | One directory per library crate; each joins the workspace by a written-out line in `Cargo.toml`. |
 | `crates/amussis-decision/` | The decision engine, imported with its history from the operating-system repository, where it is the crate `aegis-justitia`. |
 | `crates/amussis-decision-wasm/` | The decision engine as a WebAssembly module: eight exported functions, three host functions (clock, signer, sink). |
+| `crates/amussis-surface-sweep/` | Shared test helper that checks public names in `src/` against references in `tests/`. |
 | `bindings/go/` | The Go module that embeds the WebAssembly module and runs it without cgo; package `decision`. |
 | `examples/go-consumer/`, `tools/readme_snippets.py` | A Go module that requires the binding as a program outside this repository does, holding every Go block of this README in examples that run; and the check that each block stands there line for line. |
 | `exceptions.toml`, `tools/exceptions_check.py` | The workspace's exceptions to its own rules, each with one rule, one file, a reason and an end date, and the check that holds every entry to what it names. |

@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 Lusoris <lusoris@pm.me>
+# SPDX-License-Identifier: EUPL-1.2
+
+[package]
+name = "amussis-surface-sweep"
+description = "Checks which public Rust names appear in integration tests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+proc-macro2.workspace = true
+syn.workspace = true
+
+[lints]
+workspace = true

@@ -4,7 +4,7 @@
 //! Executable checks on the workspace manifests.
 //!
 //! The SHA-256-only hashing rule excludes MD5, the repository pins the toolchain, and the
-//! workspace activates exactly one crate. Each of those is a claim about files
+//! workspace lists each crate with a manifest. Each of those is a claim about files
 //! rather than about code, so each is asserted here rather than left as prose.
 
 #[path = "../../dependency_closure.rs"]
