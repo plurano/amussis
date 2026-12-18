@@ -184,12 +184,16 @@ verify-go-lint: fetch
 	@dir=$$(mktemp -d) && printf 'module planted\n\ngo 1.27\n' > "$$dir/go.mod" \
 		&& printf 'package planted\n\nfunc f(x int) int {\n\tif x == 1 { return 1 }\n\tif x == 2 { return 2 }\n\tif x == 3 { return 3 }\n\tif x == 4 { return 4 }\n\tif x == 5 { return 5 }\n\tif x == 6 { return 6 }\n\tif x == 7 { return 7 }\n\tif x == 8 { return 8 }\n\tif x == 9 { return 9 }\n\tif x == 10 { return 10 }\n\tif x == 11 { return 11 }\n\treturn 0\n}\n' > "$$dir/planted.go" \
 		&& printf 'package planted\n\nfunc g(a, b, c, d int) int {\n\tif a > 0 {\n\t\tif b > 0 {\n\t\t\tif c > 0 {\n\t\t\t\tif d > 0 {\n\t\t\t\t\treturn 1\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n\tif d > 0 {\n\t\tif c > 0 {\n\t\t\tif b > 0 {\n\t\t\t\tif a > 0 {\n\t\t\t\t\treturn 2\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n\treturn 0\n}\n' > "$$dir/nested.go" \
+		&& printf 'package planted\n\nfunc unusedHelper() int { return 1 }\n' > "$$dir/dead.go" \
+		&& printf 'package planted\n\nimport "strings"\n\n// Has reports whether s holds sub.\nfunc Has(s, sub string) bool {\n\treturn strings.Index(s, sub) != -1\n}\n' > "$$dir/simplify.go" \
 		&& out="$$(cd "$$dir" && $(GO_LOCAL) GOPROXY=off golangci-lint run --config "$(CURDIR)/.golangci.yml" ./... 2>&1)"; status=$$?; rm -rf "$$dir"; \
 		test "$$status" -ne 0 && case "$$out" in *gocyclo*) true ;; *) false ;; esac \
 		&& case "$$out" in *gocognit*) true ;; *) false ;; esac \
-		|| { printf 'FAIL: the planted complexity defects were not both refused: exit %s: %s\n' \
+		&& case "$$out" in *'(staticcheck)'*) true ;; *) false ;; esac \
+		&& case "$$out" in *'(unused)'*) true ;; *) false ;; esac \
+		|| { printf 'FAIL: the planted gocyclo, gocognit, staticcheck and unused defects were not all refused: exit %s: %s\n' \
 		"$$status" "$$out" >&2; exit 1; }
-	@printf '%s\n' 'PASS: the planted cyclomatic and cognitive defects are refused.'
+	@printf '%s\n' 'PASS: the planted cyclomatic, cognitive, staticcheck and unused defects are refused.'
 
 # Every Go block of the README stands line for line in the examples that
 # verify-go compiles and runs; the selftest plants one changed block per form
