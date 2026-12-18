@@ -155,7 +155,9 @@ def copy_tree(root: Path, copy: Path) -> None:
 
 
 def plant(root: Path, edit: object) -> Path:
+    """A scratch repository of root with edit applied and staged."""
     def with_index(copy: Path) -> None:
+        """Apply the edit, then stage it so git ls-files lists a new file."""
         edit(copy)  # type: ignore[operator]
         done = subprocess.run(["git", "-C", str(copy), "add", "-A"], capture_output=True, text=True, timeout=DEADLINE_SECONDS, check=False)  # noqa: S603, S607 - fixed argv without a shell, in a scratch directory
         if done.returncode != 0:
@@ -165,13 +167,16 @@ def plant(root: Path, edit: object) -> Path:
 
 
 def new_file(name: str, text: str):
+    """An edit that writes one new file holding text."""
     def edit(copy: Path) -> None:
+        """Write the file into the copy."""
         (copy / name).write_text(text, encoding="utf-8")
 
     return edit
 
 
 def selftest(root: Path) -> list[str]:
+    """Failures of the plants and look-alikes; empty when every one behaves."""
     reuse_list = TAG + ' = [\n    "2026 Vectorize AI, Inc.",\n'
     plants = {
         "other address in a header": new_file("planted.py", "# " + TAG + ": 2026 Lusoris <lusoris@proton.me>\n"),
@@ -192,6 +197,7 @@ def selftest(root: Path) -> list[str]:
 
 
 def main() -> int:
+    """Run check or selftest and return the exit status."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("check", "selftest"))
     parser.add_argument("--root", type=Path, default=Path.cwd())
