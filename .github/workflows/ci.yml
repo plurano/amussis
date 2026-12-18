@@ -92,7 +92,7 @@ jobs:
           echo "$MESSAGE" >> "$GITHUB_STEP_SUMMARY"
           exit 1
 
-      # Full history: the sign-off step reads every commit of the pull request.
+      # Full history: the commit-message judge reads every commit of the pull request.
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -334,13 +334,35 @@ jobs:
       - name: Verification gate
         run: make verify-all REUSE="pipx run --spec reuse[charset-normalizer]==${REUSE_VERSION} reuse"
 
-      # The gate ran this check's selftest (make verify-signoff) above.
-      - name: Sign-off on pull request commits
+      # Commit messages are judged by the family's shared judge
+      # (plurano/horistes tools/commit_message.py, ADR-0074 and ADR-0095 there):
+      # a sign-off that matches the author, and no trailer or footer that
+      # credits a tool or a model. Its self-test runs on planted commits first.
+      - name: Check out the commit-message judge
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: plurano/horistes
+          ref: cf90b3a81fd3ee205b32df36b406417a8b31f433  # main
+          path: commit-message-judge
+          persist-credentials: false
+          sparse-checkout: |
+            tools/commit_message.py
+          sparse-checkout-cone-mode: false
+
+      - name: Self-test the commit-message judge
+        if: github.event_name == 'pull_request'
+        run: python3 -I -B commit-message-judge/tools/commit_message.py self-test
+
+      # The checkout is the pull request's merge: parent 1 is the base tip and
+      # parent 2 the head, so the judge reads only the pull request's commits.
+      - name: Sign-off and credit on pull request commits
         if: github.event_name == 'pull_request'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 -B tools/signoff_check.py check --base "$BASE_SHA" --head "$HEAD_SHA"
+        run: >-
+          python3 -I -B commit-message-judge/tools/commit_message.py
+          range --merge HEAD --expect-head "$HEAD_SHA"
 
       # The gate holds the settings to their record; this step also holds the
       # record to the source repository's main branch whenever a pull request

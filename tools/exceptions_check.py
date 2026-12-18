@@ -45,6 +45,10 @@ The `advisories` key is refused on every other rule.
 The `private-id` rule lists full commit hashes for tools/message_ids.py; that
 check verifies live entries against reachable history and refuses stale entries.
 
+The `holder-line` rule names one file whose copyright holder line another
+source writes; tools/holder_line.py reads its live entries and refuses one that
+excuses nothing.
+
 A rule that is no longer read, such as `module-byte-comparison` (retired when
 every host came to build the module's data section, issue #2), is refused like
 any unknown rule, so its entry cannot return.
@@ -80,7 +84,8 @@ REPORTED = "required-check-is-reported"
 VULNERABILITY = "vulnerability"
 RUFF = "ruff"
 PRIVATE_ID = "private-id"
-RULES = (RULE, REPORTED, VULNERABILITY, RUFF, PRIVATE_ID)
+HOLDER = "holder-line"
+RULES = (RULE, REPORTED, VULNERABILITY, RUFF, PRIVATE_ID, HOLDER)
 RULESET = ".github/rulesets/main.json"
 # The one file each of these rules excuses.
 ONLY_FILE = {REPORTED: RULESET, PRIVATE_ID: "tools/message_ids.py"}
@@ -741,9 +746,11 @@ def copy_exceptions_tree(root: Path, tree: Path, end: datetime.date) -> None:
         shutil.copyfile(root / name, tree / name)
     for top in (WORKFLOWS, *source_roots(members(root)[1])):
         shutil.copytree(root / top, tree / top, ignore=shutil.ignore_patterns("target"))
-    by_key, _ = load_entries(root, end)
-    for (rule, name) in by_key:
-        if rule in (VULNERABILITY, RUFF, PRIVATE_ID) and not (tree / name).is_file():
+    # Every listed file, read from the list as written: an entry the plant's
+    # day would refuse is still copied, so the plant judges its date alone.
+    listed = load_toml(root / LIST).get("exception", [])
+    for rule, name in ((entry.get("rule"), entry.get("path")) for entry in listed if isinstance(entry, dict)):
+        if rule in (VULNERABILITY, RUFF, PRIVATE_ID, HOLDER) and isinstance(name, str) and not (tree / name).is_file():
             (tree / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(root / name, tree / name)
     plant_caller(tree, end)
