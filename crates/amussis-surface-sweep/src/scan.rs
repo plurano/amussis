@@ -30,14 +30,17 @@ const DEPTH_BOUND: usize = 128;
 /// A form the parser returned as bare tokens.
 struct Unread;
 
+/// Builds the error for source the parser refuses or a form it does not name.
 fn unsupported(path: &Path, reason: impl std::fmt::Display) -> SweepError {
     SweepError::Unsupported(path.to_path_buf(), reason.to_string())
 }
 
+/// Builds the error for a file past one of its bounds.
 fn exceeded(path: &Path, unit: &'static str, limit: usize) -> SweepError {
     SweepError::BoundExceeded(path.to_path_buf(), unit, limit)
 }
 
+/// Refuses a file longer than the line bound.
 fn within_line_bound(path: &Path, body: &str) -> Result<(), SweepError> {
     if body.lines().nth(LINE_BOUND).is_some() {
         return Err(exceeded(path, "lines", LINE_BOUND));
@@ -106,6 +109,7 @@ pub(super) fn identifiers(
     })
 }
 
+/// Returns whether `token` is the punctuation `sign`.
 fn is_punct(token: Option<&TokenTree>, sign: char) -> bool {
     matches!(token, Some(TokenTree::Punct(punct)) if punct.as_char() == sign)
 }
@@ -224,12 +228,14 @@ fn insert(names: &mut BTreeSet<String>, name: &Ident) {
     names.insert(if is_name { bare } else { name.to_string() });
 }
 
+/// Adds `name` if `vis` makes it public.
 fn declare(names: &mut BTreeSet<String>, vis: &Visibility, name: &Ident) {
     if matches!(vis, Visibility::Public(_)) {
         insert(names, name);
     }
 }
 
+/// Adds the public named fields of a struct or union.
 fn declare_fields<'a>(names: &mut BTreeSet<String>, fields: impl IntoIterator<Item = &'a Field>) {
     for field in fields {
         if let Some(name) = &field.ident {
@@ -238,6 +244,7 @@ fn declare_fields<'a>(names: &mut BTreeSet<String>, fields: impl IntoIterator<It
     }
 }
 
+/// Adds the public names one item declares, or reports it unread.
 fn declare_item(
     item: &Item,
     names: &mut BTreeSet<String>,
@@ -311,6 +318,7 @@ fn declare_members(
     }
 }
 
+/// Adds the name of one item of a public trait.
 fn trait_item(
     item: &TraitItem,
     names: &mut BTreeSet<String>,
@@ -326,6 +334,7 @@ fn trait_item(
     Ok(())
 }
 
+/// Adds the name of one public item of an inherent impl block.
 fn impl_item(
     item: &ImplItem,
     names: &mut BTreeSet<String>,
@@ -341,6 +350,7 @@ fn impl_item(
     Ok(())
 }
 
+/// Adds the name of one public item of an extern block.
 fn foreign_item(
     item: &ForeignItem,
     names: &mut BTreeSet<String>,

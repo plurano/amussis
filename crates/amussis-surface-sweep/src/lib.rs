@@ -28,6 +28,7 @@ pub enum SweepError {
 }
 
 impl fmt::Display for SweepError {
+    /// Names the path and what went wrong with it.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unreadable(path, error) => write!(f, "{}: {error}", path.display()),
@@ -41,6 +42,7 @@ impl fmt::Display for SweepError {
 }
 
 impl std::error::Error for SweepError {
+    /// Returns the I/O error behind an unreadable file.
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Unreadable(_, error) => Some(error),

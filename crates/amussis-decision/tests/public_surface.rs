@@ -9,6 +9,7 @@ use amussis_surface_sweep::{Surface, SweepError};
 
 const MINIMUM_SURFACE: usize = 200;
 
+/// Fails when a public name of this crate has no reference in its integration tests.
 #[test]
 fn every_public_item_is_named_by_an_integration_test() -> Result<(), SweepError> {
     let surface = Surface::read(Path::new(env!("CARGO_MANIFEST_DIR")), "public_surface.rs")?;

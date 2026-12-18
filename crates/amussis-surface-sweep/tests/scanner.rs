@@ -13,6 +13,7 @@ use common::{Fallible, fixture};
 
 const SWEEP: &str = "public_surface.rs";
 
+/// Writes one source file and one test file into a fixture crate.
 fn plant(root: &Path, source: &str, test: &str) -> Fallible {
     let src = root.join("src");
     let tests = root.join("tests");
@@ -24,6 +25,7 @@ fn plant(root: &Path, source: &str, test: &str) -> Fallible {
     Ok(())
 }
 
+/// Reads the surface of a fixture crate with one source and one test file.
 fn scan(source: &str, test: &str) -> Result<Surface, Box<dyn std::error::Error>> {
     fixture(|root| {
         plant(root, source, test)?;
@@ -31,6 +33,7 @@ fn scan(source: &str, test: &str) -> Result<Surface, Box<dyn std::error::Error>>
     })
 }
 
+/// Collects public declarations, sorted and without duplicates.
 #[test]
 fn collects_sorted_distinct_public_declarations() -> Fallible {
     let surface = scan(
@@ -87,6 +90,7 @@ fn names(source: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     Ok(scan(source, "fn exercise() {}")?.names().to_vec())
 }
 
+/// Collects functions behind every qualifier.
 #[test]
 fn collects_functions_behind_every_qualifier() -> Fallible {
     let source = r#"
@@ -116,6 +120,7 @@ fn collects_functions_behind_every_qualifier() -> Fallible {
     Ok(())
 }
 
+/// Collects unions, mutable statics and exported macros.
 #[test]
 fn collects_unions_mutable_statics_and_exported_macros() -> Fallible {
     let source = "
@@ -133,6 +138,7 @@ fn collects_unions_mutable_statics_and_exported_macros() -> Fallible {
     Ok(())
 }
 
+/// Braces in literals do not hide members.
 #[test]
 fn braces_in_literals_do_not_hide_members() -> Fallible {
     let source = r##"
@@ -149,6 +155,7 @@ fn braces_in_literals_do_not_hide_members() -> Fallible {
     Ok(())
 }
 
+/// Headers over several lines keep their members.
 #[test]
 fn headers_over_several_lines_keep_their_members() -> Fallible {
     let source = "
@@ -175,6 +182,7 @@ fn headers_over_several_lines_keep_their_members() -> Fallible {
     Ok(())
 }
 
+/// Variants with a discriminant or an attribute count as declarations.
 #[test]
 fn variants_with_a_discriminant_or_an_attribute_count() -> Fallible {
     let source = "
@@ -187,6 +195,7 @@ fn variants_with_a_discriminant_or_an_attribute_count() -> Fallible {
     Ok(())
 }
 
+/// A keyword is no reference to the raw name it spells.
 #[test]
 fn a_keyword_is_no_reference_to_the_raw_name_it_spells() -> Fallible {
     let source = "pub struct Row { pub r#type: u8 }\npub fn r#match() {}\npub fn r#plain() {}";
@@ -199,6 +208,7 @@ fn a_keyword_is_no_reference_to_the_raw_name_it_spells() -> Fallible {
     Ok(())
 }
 
+/// A name only in a literal is unreferenced and one in a macro call is not.
 #[test]
 fn a_name_only_in_a_literal_is_unreferenced_and_one_in_a_macro_call_is_not() -> Fallible {
     let surface = scan(
@@ -209,6 +219,7 @@ fn a_name_only_in_a_literal_is_unreferenced_and_one_in_a_macro_call_is_not() -> 
     Ok(())
 }
 
+/// Source the parser does not read is refused in either tree.
 #[test]
 fn source_the_parser_does_not_read_is_refused_in_either_tree() -> Fallible {
     for (tree, file, text) in [
@@ -230,6 +241,7 @@ fn source_the_parser_does_not_read_is_refused_in_either_tree() -> Fallible {
     Ok(())
 }
 
+/// Module token and depth limits accept the bound and reject one more.
 #[test]
 fn module_token_and_depth_limits_accept_the_bound_and_reject_one_more() -> Fallible {
     // The file itself is the first module.
@@ -260,6 +272,7 @@ fn module_token_and_depth_limits_accept_the_bound_and_reject_one_more() -> Falli
     Ok(())
 }
 
+/// Public names in macro bodies and calls count.
 #[test]
 fn public_names_in_macro_bodies_and_calls_count() -> Fallible {
     let source = r#"
@@ -292,6 +305,7 @@ fn public_names_in_macro_bodies_and_calls_count() -> Fallible {
     Ok(())
 }
 
+/// A public enum or trait in a macro is refused.
 #[test]
 fn a_public_enum_or_trait_in_a_macro_is_refused() -> Fallible {
     for body in [
@@ -315,6 +329,7 @@ fn a_public_enum_or_trait_in_a_macro_is_refused() -> Fallible {
     Ok(())
 }
 
+/// A form the parser hands back unread is refused.
 #[test]
 fn a_form_the_parser_hands_back_unread_is_refused() -> Fallible {
     for source in [
@@ -334,6 +349,7 @@ fn a_form_the_parser_hands_back_unread_is_refused() -> Fallible {
     Ok(())
 }
 
+/// Lifetimes and documentation are no references.
 #[test]
 fn lifetimes_and_documentation_are_no_references() -> Fallible {
     let surface = scan(
@@ -344,6 +360,7 @@ fn lifetimes_and_documentation_are_no_references() -> Fallible {
     Ok(())
 }
 
+/// A sweep file that is not there is refused.
 #[test]
 fn a_sweep_file_that_is_not_there_is_refused() -> Fallible {
     let (result, missing) = fixture(|root| {
@@ -355,6 +372,7 @@ fn a_sweep_file_that_is_not_there_is_refused() -> Fallible {
     Ok(())
 }
 
+/// Requires whole identifiers at both ends.
 #[test]
 fn requires_whole_identifiers_at_both_ends() -> Fallible {
     let surface = scan(
@@ -367,6 +385,7 @@ fn requires_whole_identifiers_at_both_ends() -> Fallible {
     Ok(())
 }
 
+/// Ignores the sweep file and comments, trailing and nested ones included.
 #[test]
 fn ignores_sweep_and_comments_including_trailing_and_nested_comments() -> Fallible {
     let surface = scan(
@@ -385,6 +404,7 @@ fn ignores_sweep_and_comments_including_trailing_and_nested_comments() -> Fallib
     Ok(())
 }
 
+/// Excludes only the named relative path.
 #[test]
 fn excludes_only_the_named_relative_path() -> Fallible {
     let surface = fixture(|root| {
@@ -398,6 +418,7 @@ fn excludes_only_the_named_relative_path() -> Fallible {
     Ok(())
 }
 
+/// An unreadable test file is reported by its path, even beside other tests.
 #[test]
 fn unreadable_test_file_reports_its_path_even_with_other_tests() -> Fallible {
     let (result, bad) = fixture(|root| {
@@ -412,6 +433,7 @@ fn unreadable_test_file_reports_its_path_even_with_other_tests() -> Fallible {
     Ok(())
 }
 
+/// The sweep file alone or empty test code is no test source.
 #[test]
 fn sweep_alone_or_empty_test_code_is_no_source() -> Fallible {
     for (test, remove) in [("", true), ("", false), ("// Name", false)] {
@@ -428,6 +450,7 @@ fn sweep_alone_or_empty_test_code_is_no_source() -> Fallible {
     Ok(())
 }
 
+/// Line limit includes the last line and rejects one more in either tree.
 #[test]
 fn line_limit_includes_the_last_line_and_rejects_one_more_in_either_tree() -> Fallible {
     let padding = "// padding\n".repeat(4095);
@@ -451,6 +474,7 @@ fn line_limit_includes_the_last_line_and_rejects_one_more_in_either_tree() -> Fa
     Ok(())
 }
 
+/// Literal quotes do not hide the start of a comment.
 #[test]
 fn literal_quotes_do_not_hide_the_start_of_a_comment() -> Fallible {
     let surface = scan(

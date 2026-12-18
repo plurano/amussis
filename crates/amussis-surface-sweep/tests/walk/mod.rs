@@ -10,6 +10,7 @@ use super::{WALK_BOUND, rust_sources};
 use common::{Fallible, fixture};
 use std::path::Path;
 
+/// `rust_sources` reads crate sources.
 #[test]
 fn rust_sources_reads_crate_sources() -> Fallible {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -32,6 +33,7 @@ fn rust_sources_reads_crate_sources() -> Fallible {
     Ok(())
 }
 
+/// `rust_sources` rejects a missing directory.
 #[test]
 fn rust_sources_rejects_missing_directory() -> Fallible {
     let error = fixture(|root| Ok(rust_sources(&root.join("missing"))))?
@@ -41,6 +43,7 @@ fn rust_sources_rejects_missing_directory() -> Fallible {
     Ok(())
 }
 
+/// `rust_sources` rejects a directory without Rust files.
 #[test]
 fn rust_sources_rejects_directory_without_rust() -> Fallible {
     let (result, name) = fixture(|root| {
@@ -60,6 +63,7 @@ fn fill(root: &Path, count: usize) -> Fallible {
     Ok(())
 }
 
+/// `rust_sources` rejects one entry past the bound.
 #[test]
 fn rust_sources_rejects_entry_overflow() -> Fallible {
     let (result, name) = fixture(|root| {
@@ -71,6 +75,7 @@ fn rust_sources_rejects_entry_overflow() -> Fallible {
     Ok(())
 }
 
+/// `rust_sources` accepts exactly the entry bound.
 #[test]
 fn rust_sources_accepts_exact_entry_bound() -> Fallible {
     let sources = fixture(|root| {
@@ -81,6 +86,7 @@ fn rust_sources_accepts_exact_entry_bound() -> Fallible {
     Ok(())
 }
 
+/// `rust_sources` preserves nested paths and sorts.
 #[test]
 fn rust_sources_preserves_nested_paths_and_sorts() -> Fallible {
     let sources = fixture(|root| {
@@ -149,6 +155,7 @@ fn directories(root: &Path, count: usize) -> Fallible {
     Ok(())
 }
 
+/// `rust_sources` accepts exactly the directory bound.
 #[test]
 fn rust_sources_accepts_exact_directory_bound() -> Fallible {
     let sources = fixture(|root| {
@@ -159,6 +166,7 @@ fn rust_sources_accepts_exact_directory_bound() -> Fallible {
     Ok(())
 }
 
+/// `rust_sources` rejects one directory past the bound.
 #[test]
 fn rust_sources_rejects_directory_overflow() -> Fallible {
     let (result, name) = fixture(|root| {
@@ -187,6 +195,7 @@ fn rust_sources_rejects_dangling_link() -> Fallible {
     Ok(())
 }
 
+/// `rust_sources` rejects a source that is not UTF-8.
 #[test]
 fn rust_sources_rejects_non_utf8_source() -> Fallible {
     let error = fixture(|root| {
@@ -199,6 +208,7 @@ fn rust_sources_rejects_non_utf8_source() -> Fallible {
     Ok(())
 }
 
+/// `rust_sources` rejects one file past the bound, counted across directories.
 #[test]
 fn rust_sources_rejects_file_overflow_across_directories() -> Fallible {
     let (result, tree) = fixture(|root| {

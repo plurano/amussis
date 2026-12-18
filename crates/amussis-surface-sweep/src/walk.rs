@@ -11,6 +11,7 @@ use crate::SweepError;
 /// Maximum directories, entries per directory and Rust files per tree.
 const WALK_BOUND: usize = 64;
 
+/// Builds the error for a path the walk cannot read.
 fn path_error(path: &Path, error: io::Error) -> SweepError {
     SweepError::Unreadable(path.to_path_buf(), error)
 }
