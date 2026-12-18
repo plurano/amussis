@@ -55,9 +55,9 @@ class LockBoundsTests(unittest.TestCase):
         self.assertGreater(self.run_stub.call_args.kwargs["timeout"], 0)
 
     def test_committed_lock(self) -> None:
-        """The committed semgrep lock marks mcp as its only override."""
+        """The committed semgrep lock marks mcp and wcmatch as its overrides."""
         path = Path(__file__).parent / "semgrep/requirements.txt"
-        self.assertEqual(lock_bounds.declared_names(path), {"mcp"})
+        self.assertEqual(lock_bounds.declared_names(path), {"mcp", "wcmatch"})
 
     def test_only_exact_annotations_declare_an_override(self) -> None:
         """A comment that only resembles uv's annotation declares nothing."""
