@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Lusoris <lusoris@pm.me>
+# SPDX-License-Identifier: EUPL-1.2
+#
+# semgrep pins mcp==1.29.0 up to 1.190.0; mcp fixes CVE-2026-116684, -116685,
+# -116686 and -59951 only in 1.30.0. The gate runs `semgrep scan` offline,
+# which never starts the MCP server; tools/scanners.py selftest semgrep proves
+# the scan still refuses a planted finding with this mcp. Drop this file and
+# its --override in the lock header once a semgrep release allows mcp>=1.30.0;
+# the upper bound keeps mcp on the 1.x line semgrep was written against.
+mcp>=1.30.0,<2
