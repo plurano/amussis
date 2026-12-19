@@ -734,6 +734,24 @@ def plant_caller(tree: Path, end: datetime.date) -> None:
     append_to(LIST, entry)(tree)
 
 
+RUFF_FIXTURE = "tools/planted_ruff.py"
+
+
+def plant_ruff(tree: Path, end: datetime.date) -> None:
+    """Give a copy one Ruff entry and its per-file ignore, so the Ruff plants need no live entry."""
+    (tree / RUFF_FIXTURE).parent.mkdir(parents=True, exist_ok=True)
+    (tree / RUFF_FIXTURE).write_text("", encoding="utf-8")
+    entry = (f'\n[[exception]]\nrule = "{RUFF}"\npath = "{RUFF_FIXTURE}"\ncodes = ["S603", "S607"]\n'
+             f'reason = "planted"\nexpires = "{end}"\n')
+    append_to(LIST, entry)(tree)
+    table = "[lint.per-file-ignores]\n"
+    line = f'"{RUFF_FIXTURE}" = ["S603", "S607"]\n'
+    if table in read_text(tree / "ruff.toml"):
+        replace_in("ruff.toml", table, table + line)(tree)
+    else:
+        append_to("ruff.toml", f"\n{table}{line}")(tree)
+
+
 def copy_exceptions_tree(root: Path, tree: Path, end: datetime.date) -> None:
     """Copy exception inputs into a fixture tree and plant a caller."""
     (tree / RULESET).parent.mkdir(parents=True)
@@ -747,6 +765,7 @@ def copy_exceptions_tree(root: Path, tree: Path, end: datetime.date) -> None:
             (tree / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(root / name, tree / name)
     plant_caller(tree, end)
+    plant_ruff(tree, end)
     same_end(tree, end)
 
 
