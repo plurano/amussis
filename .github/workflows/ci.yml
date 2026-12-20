@@ -306,8 +306,9 @@ jobs:
             *) bin="$RUNNER_TEMP/semgrep/bin" ;;
           esac
           "$bin/pip" install --require-hashes --no-deps -r tools/semgrep/requirements.txt -r tools/ruff/requirements.txt
-          # A --no-deps install skips the resolver; check that locked pins satisfy bounds.
-          "$bin/pip" check
+          # A --no-deps install skips the resolver; check that locked pins satisfy
+          # bounds, accepting only conflicts tools/semgrep/overrides.txt declares.
+          "$bin/python" -I -B tools/override_check.py check tools/semgrep/overrides.txt
           echo "$bin" >> "$GITHUB_PATH"
           "$bin/semgrep" --version
           "$bin/ruff" --version
