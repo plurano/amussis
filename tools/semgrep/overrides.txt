@@ -8,3 +8,10 @@
 # its --override in the lock header once a semgrep release allows mcp>=1.30.0;
 # the upper bound keeps mcp on the 1.x line semgrep was written against.
 mcp>=1.30.0,<2
+#
+# semgrep requires wcmatch~=8.3 up to 1.190.0; wcmatch fixes the multi-star
+# ReDoS of GHSA-53pm-wgxf-c6qf only in 11.2. semgrep matches its include and
+# exclude globs from its own configuration against this repository's paths;
+# tools/scanners.py selftest semgrep proves the scan with this wcmatch. Drop
+# this line once a semgrep release allows wcmatch>=11.2.
+wcmatch>=11.2
