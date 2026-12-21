@@ -24,15 +24,17 @@ headers with `reuse lint` and scans every commit of the clone for credentials
 with [gitleaks](https://github.com/gitleaks/gitleaks), which has to find a
 token planted at run time. It checks the repository against its own HISS rules
 with [semgrep](https://github.com/semgrep/semgrep) (`.config/semgrep/hiss.yml`),
-which has to find a planted finding per rule; its hash-locked install
-(`tools/semgrep/requirements.txt`, compiled from `requirements.in`) is refused
-when one pin breaks the bounds of another. Ruff checks tracked Python against
-`ruff.toml` after planted import-order and security findings are detected
-(`make verify-ruff`). It scans dependencies offline for
-vulnerabilities with [trivy](https://github.com/aquasecurity/trivy), which
-requires a database pinned by digest from `make fetch` and has to find planted Go
-and Rust advisories. It compares the public API of the published crates with
-the last release tag using
+which has to find a planted finding per rule. The hash-locked install uses
+`tools/semgrep/requirements.txt`, compiled from `requirements.in` and
+`overrides.txt`. CI refuses a pin that breaks another pin's bounds unless
+uv marked it as an override in the lock. CI also refuses a marked pin
+that breaks no bounds.
+Ruff checks tracked Python against `ruff.toml` after planted import-order and
+security findings are detected (`make verify-ruff`). It scans dependencies
+offline for vulnerabilities with [trivy](https://github.com/aquasecurity/trivy),
+which requires a database pinned by digest from `make fetch` and has to find
+planted Go and Rust advisories. It compares the public API of the published
+crates with the last release tag using
 [cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks), which
 fails on a breaking change the workspace version does not announce and has to
 refuse a public method made private on a scratch clone. Its second half is

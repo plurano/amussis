@@ -1,0 +1,8 @@
+# Semgrep pins mcp==1.29.0. The security fixes are in 1.30.0.
+# Stay below 2 because Semgrep imports mcp.server.fastmcp, removed in 2.x.
+# Delete the override when Semgrep allows a fixed mcp.
+mcp>=1.30.0,<2
+# Semgrep pins wcmatch~=8.3. The ReDoS fix is in 11.2; Semgrep calls only
+# glob.globmatch with GLOBSTAR and DOTGLOB, which 11.2 and later keep.
+# Delete the override when Semgrep allows a fixed wcmatch.
+wcmatch>=11.2
