@@ -30,7 +30,7 @@ ANNOTATION = re.compile(r"    #   --override (?P<file>\S+)")
 # The overrides file is read by an allow-list: a name and release-number bounds.
 RELEASE = r"[0-9]+(?:\.[0-9]+)*"
 BOUND = re.compile(rf"(>=|<=|==|!=|<|>)({RELEASE})")
-POLICY = re.compile(rf"(?P<name>{NAME})(?P<bounds>(?:>=|<=|==|!=|<|>){RELEASE}(?:,(?:>=|<=|==|!=|<|>){RELEASE})*)?")
+OPERATOR_CHARS = "<>=!"
 HOLDS = {">=": lambda c: c >= 0, "<=": lambda c: c <= 0, ">": lambda c: c > 0,
          "<": lambda c: c < 0, "==": lambda c: c == 0, "!=": lambda c: c != 0}
 # Only the names matter. Leave extras, bounds and markers to pip.
@@ -83,14 +83,27 @@ def read_policy(path: Path) -> dict[str, list[tuple[str, tuple[int, ...]]]]:
         line = line.removesuffix("\r").strip()
         if not line or line.startswith("#"):
             continue
-        match = POLICY.fullmatch(line)
-        if not match:
+        name, bounds = split_policy_line(line)
+        if name is None or bounds is None:
             raise CheckError(f"{path}:{number}: not a name with release-number bounds: {line!r}")
-        name = normalize(match["name"])
         if name in policy:
             raise CheckError(f"{path}:{number}: second override for {name}")
-        policy[name] = [(op, release(number_text)) for op, number_text in BOUND.findall(match["bounds"] or "")]
+        policy[name] = bounds
     return policy
+
+
+def split_policy_line(line: str) -> tuple[str | None, list[tuple[str, tuple[int, ...]]] | None]:
+    """Split at the first operator character; the name and each comma-separated bound must match whole."""
+    cut = next((index for index, char in enumerate(line) if char in OPERATOR_CHARS), len(line))
+    if not re.fullmatch(NAME, line[:cut]):
+        return None, None
+    bounds = []
+    for part in line[cut:].split(",") if cut < len(line) else []:
+        match = BOUND.fullmatch(part)
+        if not match:
+            return normalize(line[:cut]), None
+        bounds.append((match[1], release(match[2])))
+    return normalize(line[:cut]), bounds
 
 
 def release(text: str) -> tuple[int, ...]:

@@ -166,7 +166,8 @@ class LockBoundsTests(unittest.TestCase):
     def test_unreadable_or_unlisted_policy_stops_before_pip(self) -> None:
         """An overrides line outside the allow-list, a second entry or a missing file exits 2."""
         for policy in ["mcp @ https://example.invalid/mcp.whl\n", "mcp>=1.30.0rc1\n", "mcp~=1.30\n",
-                       "mcp; os_name == 'nt'\n", "mcp[cli]>=1\n", "mcp\nMCP>=1\n", "-r other.txt\n"]:
+                       "mcp; os_name == 'nt'\n", "mcp[cli]>=1\n", "mcp\nMCP>=1\n", "-r other.txt\n",
+                       "mcp>=1,\n", "mcp>=1,,<2\n", "mcp=1\n", ">=1\n"]:
             with self.subTest(policy=policy):
                 status, errors = self.invoke(LOCK, 1, MCP, policy=policy)
                 self.assertEqual(status, 2)
