@@ -24,6 +24,7 @@ OTHER = "client 2 has requirement lib>=3, but you have lib 2."
 VIA = "    # via\n    #   --override @POLICY@\n"
 LOCK = "mcp==1.30.0\n" + VIA
 BOTH = LOCK + "lib==2\n" + VIA
+CONDITIONAL = "lib==2 ; sys_platform == 'win32' \\\n    --hash=sha256:abc\n" + VIA
 UNUSED = "FAIL: unused override for lib: delete it from the overrides file and relock\n"
 
 
@@ -39,17 +40,22 @@ class LockBoundsTests(unittest.TestCase):
         self.run_stub = self.enterContext(patch("toolkit.subprocess.run"))
 
     def invoke(self, lock: str | None, code: int, output: str, stderr: str = "",
-               policy: str | None = "mcp>=1.30,<2\nlib\nmy-lib\n") -> tuple[int, str]:
+               policy: str | None = "mcp>=1.30,<2\nlib\nmy-lib\n", *, listing: str | None = None) -> tuple[int, str]:
         """Capture the exit status and diagnostics; the policy declares the overrides the lock may mark."""
         if lock is not None:
             self.path.write_bytes(lock.replace("@POLICY@", str(self.policy)).encode("utf-8"))
         if policy is not None:
             self.policy.write_text(policy, encoding="utf-8")
         self.run_stub.return_value = SimpleNamespace(returncode=code, stdout=output, stderr=stderr)
+        if listing is not None:
+            listed = SimpleNamespace(returncode=0, stdout=listing, stderr="")
+            self.run_stub.side_effect = [self.run_stub.return_value, listed]
         errors = io.StringIO()
+        self.stdout = io.StringIO()
         argv = ["lock_bounds.py", "env/python", str(self.path), str(self.policy)]
-        with patch.object(sys, "argv", argv), redirect_stderr(errors), redirect_stdout(io.StringIO()):
+        with patch.object(sys, "argv", argv), redirect_stderr(errors), redirect_stdout(self.stdout):
             status = lock_bounds.main()
+        self.run_stub.side_effect = None
         return status, errors.getvalue()
 
     def test_declared_conflict(self) -> None:
@@ -101,8 +107,49 @@ class LockBoundsTests(unittest.TestCase):
     def test_unused_override(self) -> None:
         """A marked pin that breaks no bound is reported for removal."""
         self.assertEqual(self.invoke("lib==2\n" + VIA, 0, CLEAN, policy="lib\n"), (1, UNUSED))
+        self.run_stub.assert_called_once()
         self.assertEqual(self.invoke(BOTH, 1, MCP, policy="mcp\nlib\n"), (1, UNUSED))
         self.assertEqual(self.invoke(BOTH, 1, f"{MCP}\n{OTHER}", policy="mcp\nlib\n"), (0, ""))
+
+    def test_absent_conditional_override(self) -> None:
+        """A conditional package absent from this interpreter skips the unused check with a reason."""
+        self.assertEqual(self.invoke(CONDITIONAL, 0, CLEAN, policy="lib\n", listing="[]"), (0, ""))
+        self.assertEqual(self.stdout.getvalue().splitlines(),
+                         ["SKIP: unused override check for lib (conditional pins only, package not installed)",
+                          f"PASS: lock bounds match {self.path}"])
+        self.assertEqual(self.run_stub.call_args.args[0], ["env/python", "-m", "pip", "list", "--format=json"])
+        self.assertGreater(self.run_stub.call_args.kwargs["timeout"], 0)
+
+    def test_installed_conditional_override(self) -> None:
+        """An installed package still needs a conflict, regardless of spelling or installed version."""
+        listing = '[{"name": "LIB", "version": "3"}]'
+        self.assertEqual(self.invoke(CONDITIONAL, 0, CLEAN, policy="lib\n", listing=listing), (1, UNUSED))
+
+    def test_conditional_overrides_share_one_listing(self) -> None:
+        """A used override and an absent package leave only the installed unused name to report."""
+        lock = LOCK + CONDITIONAL + CONDITIONAL.replace("lib==", "my-lib==")
+        status, errors = self.invoke(lock, 1, MCP, listing='[{"name": "My_Lib", "version": "2"}]')
+        self.assertEqual((status, errors), (1, UNUSED.replace("for lib", "for my-lib")))
+        self.assertIn("for lib", self.stdout.getvalue())
+        self.assertEqual(self.run_stub.call_count, 2)
+
+    def test_any_unconditional_mark_requires_a_conflict(self) -> None:
+        """One unconditional marked pin suffices in either row order."""
+        plain = "LIB==3 \\\n    --hash=sha256:def\n" + VIA
+        for lock in [plain + CONDITIONAL, CONDITIONAL + plain]:
+            with self.subTest(lock=lock):
+                self.run_stub.reset_mock()
+                self.assertEqual(self.invoke(lock, 0, CLEAN, policy="lib\n"), (1, UNUSED))
+                self.run_stub.assert_called_once()
+
+    def test_malformed_pip_list(self) -> None:
+        """Invalid JSON or malformed package entries cannot establish absence."""
+        for listing in ["invalid", "{}", "[null]", "[{}]", '[{"name": 1}]', '[{"name": "", "version": "2"}]',
+                        '[{"name": "lib", "version": null}]']:
+            with self.subTest(listing=listing):
+                status, errors = self.invoke(CONDITIONAL, 0, CLEAN, policy="lib\n", listing=listing)
+                self.assertEqual(status, 2)
+                self.assertIn("pip list", errors)
 
     def test_stderr_never_counts_as_a_conflict(self) -> None:
         """A conflict line on stderr is refused and uses no override."""

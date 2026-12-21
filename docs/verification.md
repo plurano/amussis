@@ -26,13 +26,20 @@ token planted at run time. It checks the repository against its own HISS rules
 with [semgrep](https://github.com/semgrep/semgrep) (`.config/semgrep/hiss.yml`),
 which has to find a planted finding per rule. The hash-locked install uses
 `tools/semgrep/requirements.txt`, compiled from `requirements.in` and
-`overrides.txt`. CI refuses a pin that breaks another pin's bounds unless
-uv marked it as an override of `tools/semgrep/overrides.txt`, that file
-declares the override with bounds the pin lies inside, and pip reports the
-marked version as installed (`tools/lock_bounds.py`, which CI hands the
-overrides file by name). CI also refuses a marked pin that breaks no bounds,
-and an override that the lock and `overrides.txt` do not both name, even when
-the lock marks none.
+`overrides.txt`.
+
+`tools/lock_bounds.py` compares the lock, the override policy and installed
+versions. CI supplies `tools/semgrep/overrides.txt` by name. Every override
+annotation must name that file. The lock and policy must name the same
+overrides, and every marked pin must meet the policy bounds. CI allows a
+conflict only if pip reports a marked version of that package as installed.
+CI rejects unused overrides. It skips that check when all marked pins for a
+package have environment markers and the package is absent on this runner.
+
+A pass does not prove that uv wrote an annotation or that the annotation
+belongs to the row selected by the environment marker. To establish both,
+regenerate the lock with the command in its header.
+
 Ruff checks tracked Python against `ruff.toml` after planted import-order and
 security findings are detected (`make verify-ruff`). It scans dependencies
 offline for vulnerabilities with [trivy](https://github.com/aquasecurity/trivy),
