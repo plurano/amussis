@@ -96,6 +96,3 @@ select = [
     "TID251",
     "W605",
 ]
-
-[lint.per-file-ignores]
-".config/lefthook/scripts/common.py" = ["S603", "S607"]

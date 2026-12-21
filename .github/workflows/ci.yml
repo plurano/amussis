@@ -59,7 +59,7 @@ env:
   # Published Praetor commit that builds the praetorctl this gate pins. The
   # Git hooks read the same declaration (.config/lefthook/engine.sh), so a
   # commit is judged locally by the engine that judges it here.
-  PRAETOR_REF: "6184d42850e892b4c66d4181ffff14c355222fbe"
+  PRAETOR_REF: "7002f464705579c17ea8160ecdb409ef3c0a300e"
   # cargo-mutants tests the tests: it changes the code a pull request
   # touches and expects a test to fail. The digest is the one its release
   # publishes for the Linux archive of this version.
@@ -306,8 +306,8 @@ jobs:
             *) bin="$RUNNER_TEMP/semgrep/bin" ;;
           esac
           "$bin/pip" install --require-hashes --no-deps -r tools/semgrep/requirements.txt -r tools/ruff/requirements.txt
-          # A --no-deps install skips the resolver; check that locked pins satisfy bounds.
-          "$bin/pip" check
+          # --no-deps skips the resolver. Match conflicts to the overrides uv recorded in the lock.
+          python3 -B tools/lock_bounds.py "$bin/python" tools/semgrep/requirements.txt tools/semgrep/overrides.txt
           echo "$bin" >> "$GITHUB_PATH"
           "$bin/semgrep" --version
           "$bin/ruff" --version

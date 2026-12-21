@@ -1,3 +1,4 @@
+<!-- markdownlint-capture -->
 <!-- markdownlint-disable MD013 -->
 # plurano/amussis Agent Operating Harness
 
@@ -7,31 +8,31 @@ Run read-only: file edits, state mutations, commits prohibited. Mutating steps d
 
 ## Core Directives & Invariants
 
-Adopted check = check adoption generated here (praetor `lefthook.yml`), as written at adoption; later edits to those files not reflected. `not enforced` = rule binds, no generated check decides it for repository languages.
+Adopted check = coverage state + catalog path; else audit scanner; else `unknown`. Gates = (praetor `lefthook.yml` + repository-owned verification gate (unread)); edits not reflected. Adopted-check cells credit generated gates only.
 
 | Invariant | Rule | Adopted check | On fail |
 | :--- | :--- | :--- | :--- |
 | **HISS-01** control flow | recursion prohibited; call graph = DAG | `praetorctl audit` HISS scan in lefthook pre-commit/pre-push: Go `goto`, recursion + plain-function call cycles; Rust, Python direct recursion; C `goto` | new finding blocks commit, blocks push |
 | **HISS-02** loops, I/O | scalar upper bound on every loop; explicit deadline on every I/O call | `praetorctl audit` HISS scan in lefthook pre-commit/pre-push: unbounded loop shapes in Go, C, Rust, Python; I/O deadlines unchecked | new finding blocks commit, blocks push |
-| **HISS-03** memory | Rust: zero heap allocation in hot simulation/tick loops | not enforced | advisory |
+| **HISS-03** memory | Rust: zero heap allocation in hot simulation/tick loops | unknown | advisory |
 | **HISS-04** complexity | McCabe cyclomatic <= 10, cognitive <= 15, statements <= 50; func LOC <= 60 (audit ceiling) | `praetorctl audit` HISS scan in lefthook pre-commit/pre-push: function length only; other caps need repository linter | new finding blocks commit, blocks push |
-| **HISS-05** scoping | declare every identifier in smallest lexical scope serving it | not enforced | advisory |
-| **HISS-06** concurrency | explicit scalar upper bound on every worker pool + concurrent fan-out | not enforced | advisory |
+| **HISS-05** scoping | declare every identifier in smallest lexical scope serving it | unknown | advisory |
+| **HISS-06** concurrency | explicit scalar upper bound on every worker pool + concurrent fan-out | unknown | advisory |
 | **HISS-07** errors | every error handled or wrapped with context; Rust: zero `.unwrap()` / `.expect()` outside tests | `praetorctl audit` HISS scan in lefthook pre-commit/pre-push: partial in Go, Rust, Python | new finding blocks commit, blocks push |
-| **HISS-08** determinism | zero dynamic code execution (`eval` / `exec`) | not enforced | advisory |
+| **HISS-08** determinism | zero dynamic code execution (`eval` / `exec`); a process signal's target is bounded above 1 (`killpg`, `kill(-pid)`, Go `syscall.Kill`) | unknown | advisory |
 | **HISS-09** reference safety | Rust: `// SAFETY:` proof before every `unsafe` block | `praetorctl audit` HISS scan in lefthook pre-commit/pre-push: Go, Rust `unsafe` without proof; C, Python unchecked | new finding blocks commit, blocks push |
-| **HISS-10** warnings | zero warnings: compiler, linter, format sweeps | not enforced | advisory |
-| **HISS-11** supply chain | pinned lockfiles; zero floating tags; signed provenance | not enforced | advisory |
-| **HISS-12** secrets | zero credentials in Git history | not enforced | advisory |
+| **HISS-10** warnings | zero warnings: compiler, linter, format sweeps | Go `go vet` + `gofmt`; Rust `cargo clippy` + `cargo fmt` in lefthook pre-commit: Go and Rust | vet, clippy or format finding blocks commit |
+| **HISS-11** supply chain | pinned lockfiles; zero floating tags; signed provenance | `praetorctl audit` supply chain + image digest pins in lefthook pre-commit/pre-push: Actions SHA pins, Python lock hashes, CDN imports unchecked | new finding blocks commit, blocks push |
+| **HISS-12** secrets | zero credentials in Git history | `praetorctl security secrets` (gitleaks history scan) in lefthook pre-push | new finding blocks push |
 | **HISS-13** debt ratchet | recorded infractions never grow vs committed baseline | `praetorctl audit` ratchet vs `.standards-baseline.json` in lefthook pre-commit/pre-push | growth blocks commit, blocks push |
-| **HISS-14** append-only ABI | public API append-only; breaking change = `!` subject + `Migration:` footer | not enforced | advisory |
-| **HISS-15** 3D testing | positive + negative + boundary tests, every public interface | not enforced | advisory |
+| **HISS-14** append-only ABI | public API append-only; breaking change = `!` subject + `Migration:` footer | unknown | advisory |
+| **HISS-15** 3D testing | positive + negative + boundary tests, every public interface | unknown | advisory |
 | **HISS-16** context integrity | single canonical `AGENTS.md`; vendor files compiled via `praetorctl compile-context` | `praetorctl compile-context --verify` in lefthook pre-commit | drift blocks commit |
 | **HISS-17** state ledger | turn start `praetorctl state status` | read-only run: step dropped | none; records only |
-| **HISS-18** CI efficiency | diff-aware gating via `praetorctl ci filter` | not enforced | advisory |
-| **HISS-19** reuse before writing | one behavior = one implementation; extend or call existing code | not enforced | advisory |
-| **HISS-20** replayable evidence | every enforcement claim backed by fixtures replayed both directions | not enforced | advisory |
-| **HISS-21** platform neutrality | gates, hooks, emitted templates run on Linux, macOS, Windows, or skip with stated reason | not enforced | advisory |
+| **HISS-18** CI efficiency | diff-aware gating via `praetorctl ci filter` | unknown | advisory |
+| **HISS-19** reuse before writing | one behavior = one implementation; extend or call existing code | unknown | advisory |
+| **HISS-20** replayable evidence | every enforcement claim backed by fixtures replayed both directions | unknown | advisory |
+| **HISS-21** platform neutrality | gates, hooks, emitted templates run on Linux, macOS, Windows, or skip with stated reason | unknown | advisory |
 
 ## Operational Rules
 
@@ -49,7 +50,7 @@ Adopted check = check adoption generated here (praetor `lefthook.yml`), as writt
 
 4. **SARIF diagnostic distillation.** Compiler/linter errors -> distill to $\le 1,500$ tokens ($< 60$ lines): top 3 root-cause failures with file/line pointers; full SARIF logs -> ephemeral storage.
 
-5. **No evasion.** Never attempt `--no-verify`, `LEFTHOOK=0`, or modifying `.git/hooks`. Hooks = local gate adoption installs. Adoption adds no server-side `praetorctl` gate run. Scaffolded CI: `.github/workflows/praetor-docs.yml` runs step `Stop on a draft pull request`, `node tools/markdownlint/verify.mjs`, step `Verify figures`; `.github/workflows/praetor-api.yml` runs step `Stop on a draft pull request`, `go run tools/apicompat/gate/main.go -base="$BASE"`; `.github/workflows/reuse.yml` runs step `Stop on a draft pull request`.
+5. **No evasion.** Never attempt `--no-verify`, `LEFTHOOK=0`, or modifying `.git/hooks`. Hooks = local gate adoption installs. Adoption adds no server-side `praetorctl` gate run. Scaffolded CI: `.github/workflows/praetor-docs.yml` runs step `Stop on a draft pull request`, `node tools/markdownlint/verify.mjs ${BASE:+--changed-since "$BASE"}`, step `Verify figures`; `.github/workflows/praetor-api.yml` runs step `Stop on a draft pull request`, `go run tools/apicompat/gate/main.go -base="$BASE"`; `.github/workflows/reuse.yml` runs no command of its own, only the actions `plurano/horistes/.github/workflows/licence.yml@5a2700ef8898bc377f0f9d13d5c95abf54f0fa4c`.
 
 6. **Anti-loop interception.** Same AST diff + error category repeats $\ge 3$ times -> halt immediately. Re-evaluate design; no micro-textual retries.
 
@@ -88,6 +89,6 @@ praetorctl compile-context --verify
 praetorctl audit
 ```
 
-<!-- markdownlint-enable MD013 -->
+<!-- markdownlint-restore -->
 <!-- markdownlint-disable MD025 -->
 <!-- praetor:harness:end -->
