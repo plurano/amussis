@@ -181,6 +181,16 @@ class LockBoundsTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn(f"FAIL: {other_version}", errors)
 
+    def test_every_marker_specific_pin_is_checked(self) -> None:
+        """Two marked pins of one name under different markers are each held to the bounds."""
+        lock = ("mcp==1.29.0 ; python_version < '3.14'\n" + VIA
+                + "mcp==1.30.0 ; python_version >= '3.14'\n" + VIA)
+        status, errors = self.invoke(lock, 1, MCP, policy="mcp>=1.30,<2\n")
+        self.assertEqual(status, 1)
+        self.assertIn("mcp==1.29.0 lies outside the bounds", errors)
+        held = lock.replace("1.29.0", "1.31.0")
+        self.assertEqual(self.invoke(held, 1, MCP, policy="mcp>=1.30,<2\n"), (0, ""))
+
     def test_oversized_release_number(self) -> None:
         """A release number longer than the bound exits 2 instead of raising from int()."""
         lock = "mcp==" + "9" * 5000 + "\n" + VIA

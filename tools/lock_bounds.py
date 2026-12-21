@@ -53,8 +53,8 @@ def declared_names(path: Path) -> set[str]:
     return set(marked_pins(path)[0])
 
 
-def marked_pins(path: Path) -> tuple[dict[str, str], list[tuple[int, str]]]:
-    """Map each marked pin to its version, and list every annotation as (line, overrides file)."""
+def marked_pins(path: Path) -> tuple[dict[str, set[str]], list[tuple[int, str]]]:
+    """Map each marked name to every marked version (one per marker-specific pin); list every annotation."""
     try:
         text = path.read_bytes().decode("utf-8")
     except (OSError, UnicodeDecodeError) as error:
@@ -70,7 +70,7 @@ def marked_pins(path: Path) -> tuple[dict[str, str], list[tuple[int, str]]]:
         elif note := ANNOTATION.fullmatch(line):
             if current is None:
                 raise CheckError(f"{path}:{number}: override annotation before any pin")
-            marked[current[0]] = current[1]
+            marked.setdefault(current[0], set()).add(current[1])
             notes.append((number, note["file"]))
     if current is None:
         raise CheckError(f"{path}: no pins in lock")
@@ -128,7 +128,7 @@ def within(version: tuple[int, ...], bounds: list[tuple[str, tuple[int, ...]]]) 
     return True
 
 
-def policy_findings(marked: dict[str, str], notes: list[tuple[int, str]], overrides: str) -> list[str]:
+def policy_findings(marked: dict[str, set[str]], notes: list[tuple[int, str]], overrides: str) -> list[str]:
     """Hold every mark to the maintained overrides file: same file, same names, pins inside the bounds."""
     found = [f"lock line {number}: the override annotation names {file}, not {overrides}"
              for number, file in notes if file != overrides]
@@ -138,12 +138,12 @@ def policy_findings(marked: dict[str, str], notes: list[tuple[int, str]], overri
     found += [f"{overrides} declares an override for {name} that the lock does not mark: relock"
               for name in sorted(set(policy) - set(marked))]
     for name in sorted(set(marked) & set(policy)):
-        if policy[name] and not within(release(marked[name]), policy[name]):
-            found.append(f"{name}=={marked[name]} lies outside the bounds {overrides} declares for it")
+        found += [f"{name}=={version} lies outside the bounds {overrides} declares for it"
+                  for version in sorted(marked[name]) if policy[name] and not within(release(version), policy[name])]
     return found
 
 
-def findings(lines: list[str], marked: dict[str, str]) -> list[str]:
+def findings(lines: list[str], marked: dict[str, set[str]]) -> list[str]:
     """Allow a conflict only for a marked package installed at its marked version."""
     found = []
     used = set()
@@ -153,7 +153,7 @@ def findings(lines: list[str], marked: dict[str, str]) -> list[str]:
             found.append(line or "blank line in pip check output")
             continue
         name = normalize(match["name"])
-        if name not in marked or name != normalize(match["installed"]) or match["version"] != marked[name]:
+        if name not in marked or name != normalize(match["installed"]) or match["version"] not in marked[name]:
             found.append(line)
             continue
         used.add(name)
