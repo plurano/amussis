@@ -27,10 +27,12 @@ with [semgrep](https://github.com/semgrep/semgrep) (`.config/semgrep/hiss.yml`),
 which has to find a planted finding per rule. The hash-locked install uses
 `tools/semgrep/requirements.txt`, compiled from `requirements.in` and
 `overrides.txt`. CI refuses a pin that breaks another pin's bounds unless
-uv marked it as an override in the lock and `overrides.txt` declares that
-override with bounds the pin lies inside (`tools/lock_bounds.py`). CI also
-refuses a marked pin that breaks no bounds, and an override that the lock
-and `overrides.txt` do not both name.
+uv marked it as an override of `tools/semgrep/overrides.txt`, that file
+declares the override with bounds the pin lies inside, and pip reports the
+marked version as installed (`tools/lock_bounds.py`, which CI hands the
+overrides file by name). CI also refuses a marked pin that breaks no bounds,
+and an override that the lock and `overrides.txt` do not both name, even when
+the lock marks none.
 Ruff checks tracked Python against `ruff.toml` after planted import-order and
 security findings are detected (`make verify-ruff`). It scans dependencies
 offline for vulnerabilities with [trivy](https://github.com/aquasecurity/trivy),

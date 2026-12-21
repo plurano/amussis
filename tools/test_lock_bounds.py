@@ -47,7 +47,7 @@ class LockBoundsTests(unittest.TestCase):
             self.policy.write_text(policy, encoding="utf-8")
         self.run_stub.return_value = SimpleNamespace(returncode=code, stdout=output, stderr=stderr)
         errors = io.StringIO()
-        argv = ["lock_bounds.py", "env/python", str(self.path)]
+        argv = ["lock_bounds.py", "env/python", str(self.path), str(self.policy)]
         with patch.object(sys, "argv", argv), redirect_stderr(errors), redirect_stdout(io.StringIO()):
             status = lock_bounds.main()
         return status, errors.getvalue()
@@ -70,8 +70,8 @@ class LockBoundsTests(unittest.TestCase):
                         "# note\u2028    #   --override file", "    #   --override\u00a0file"]:
             with self.subTest(comment=comment):
                 lock = f"mcp==1\n{comment}\n"
-                self.assertEqual(self.invoke(lock, 0, CLEAN), (0, ""))
-                self.assertEqual(self.invoke(lock, 1, MCP), (1, f"FAIL: {MCP}\n"))
+                self.assertEqual(self.invoke(lock, 0, CLEAN, policy=""), (0, ""))
+                self.assertEqual(self.invoke(lock, 1, MCP, policy=""), (1, f"FAIL: {MCP}\n"))
 
     def test_annotation_belongs_to_last_pin(self) -> None:
         """An annotation marks the pin above it and no other."""
@@ -131,8 +131,10 @@ class LockBoundsTests(unittest.TestCase):
         """The committed lock marks exactly what the committed overrides file declares, inside its bounds."""
         root = Path(__file__).resolve().parent.parent
         with contextlib.chdir(root):
-            marked = lock_bounds.marked_pins(root / "tools/semgrep/requirements.txt")
-            self.assertEqual(lock_bounds.policy_findings(marked), [])
+            marked, notes = lock_bounds.marked_pins(root / "tools/semgrep/requirements.txt")
+            self.assertEqual(lock_bounds.policy_findings(marked, notes, "tools/semgrep/overrides.txt"), [])
+            self.assertIn('tools/lock_bounds.py "$bin/python" tools/semgrep/requirements.txt tools/semgrep/overrides.txt',
+                          (root / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
 
     def test_mark_without_declared_override(self) -> None:
         """A mark the overrides file does not declare waives nothing."""
@@ -156,12 +158,34 @@ class LockBoundsTests(unittest.TestCase):
                 self.assertEqual(status, 0 if held else 1)
                 self.assertEqual("lies outside the bounds" in errors, not held)
 
-    def test_annotations_naming_two_files(self) -> None:
-        """Every mark must name the same overrides file."""
-        lock = LOCK + "lib==2\n    # via\n    #   --override other.txt\n"
-        status, errors = self.invoke(lock, 1, f"{MCP}\n{OTHER}", policy="mcp\nlib\n")
+    def test_annotation_naming_another_file(self) -> None:
+        """Every annotation must name the overrides file the caller gives, a second one on a pin included."""
+        for lock in [LOCK + "lib==2\n    # via\n    #   --override other.txt\n",
+                     BOTH + "    #   --override other.txt\n",
+                     "mcp==1.30.0\n    # via\n    #   --override other.txt\n    #   --override @POLICY@\n"]:
+            with self.subTest(lock=lock):
+                status, errors = self.invoke(lock, 1, f"{MCP}\n{OTHER}", policy="mcp\nlib\n")
+                self.assertEqual(status, 1)
+                self.assertIn(f"names other.txt, not {self.policy}", errors)
+
+    def test_policy_checked_without_marks(self) -> None:
+        """A lock with no marks still needs an overrides file that declares none."""
+        self.assertEqual(self.invoke("mcp==1\n", 0, CLEAN, policy="# none\n"), (0, ""))
+        self.assertEqual(self.invoke("mcp==1\n", 0, CLEAN, policy="lib\n"),
+                         (1, f"FAIL: {self.policy} declares an override for lib that the lock does not mark: relock\n"))
+
+    def test_conflict_needs_the_marked_version(self) -> None:
+        """A conflict on a marked name waives nothing when pip reports another installed version."""
+        other_version = "semgrep 1.188.0 has requirement mcp==1.29.0, but you have mcp 1.31.0."
+        status, errors = self.invoke(LOCK, 1, other_version, policy="mcp>=1.30,<2\n")
         self.assertEqual(status, 1)
-        self.assertIn("more than one overrides file", errors)
+        self.assertIn(f"FAIL: {other_version}", errors)
+
+    def test_oversized_release_number(self) -> None:
+        """A release number longer than the bound exits 2 instead of raising from int()."""
+        lock = "mcp==" + "9" * 5000 + "\n" + VIA
+        self.assertEqual(self.invoke(lock, 1, MCP, policy="mcp>=1.30\n")[0], 2)
+        self.assertEqual(self.invoke(LOCK, 1, MCP, policy="mcp>=" + "1" * 65 + "\n")[0], 2)
 
     def test_unreadable_or_unlisted_policy_stops_before_pip(self) -> None:
         """An overrides line outside the allow-list, a second entry or a missing file exits 2."""
@@ -180,7 +204,8 @@ class LockBoundsTests(unittest.TestCase):
         """A bounded override on a pin with a suffix cannot be compared and exits 2."""
         lock = "mcp==1.30.0.post1\n" + VIA
         self.assertEqual(self.invoke(lock, 1, MCP, policy="mcp>=1.30\n")[0], 2)
-        self.assertEqual(self.invoke(lock, 1, MCP, policy="# comment\n\nmcp\n"), (0, ""))
+        post = "semgrep 1.188.0 has requirement mcp==1.29.0, but you have mcp 1.30.0.post1."
+        self.assertEqual(self.invoke(lock, 1, post, policy="# comment\n\nmcp\n"), (0, ""))
 
     def test_missing_interpreter_or_timeout(self) -> None:
         """A missing interpreter or an expired deadline exits 2."""

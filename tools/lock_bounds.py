@@ -3,11 +3,13 @@
 # SPDX-License-Identifier: EUPL-1.2
 """Require pip check to report exactly the overrides recorded in the lock.
 
-    python3 -B tools/lock_bounds.py PYTHON LOCK
+    python3 -B tools/lock_bounds.py PYTHON LOCK OVERRIDES
 
-The declared names come from the annotations uv writes into the lock. Each
-annotation names the overrides file uv read; that file must declare exactly
-the marked names, and each marked pin must lie inside its declared bounds, so a
+The caller names the maintained overrides file; the lock does not choose it.
+Every override annotation uv wrote into the lock must name that same file, the
+file must declare exactly the marked names (also when the lock marks none), and
+each marked pin must lie inside its declared bounds. pip check may then report
+a broken bound only for a marked package installed at its marked version, so a
 mark the maintained policy does not authorize waives nothing.
 
 Exit status: 0 held, 1 findings, 2 the check could not run.
@@ -29,6 +31,7 @@ PIN = re.compile(rf"({NAME})==(?P<version>[^\s=;\\]+)(?: ; .+)?(?: \\)?")
 ANNOTATION = re.compile(r"    #   --override (?P<file>\S+)")
 # The overrides file is read by an allow-list: a name and release-number bounds.
 RELEASE = r"[0-9]+(?:\.[0-9]+)*"
+MAX_RELEASE_CHARS = 64
 BOUND = re.compile(rf"(>=|<=|==|!=|<|>)({RELEASE})")
 OPERATOR_CHARS = "<>=!"
 HOLDS = {">=": lambda c: c >= 0, "<=": lambda c: c <= 0, ">": lambda c: c > 0,
@@ -36,7 +39,7 @@ HOLDS = {">=": lambda c: c >= 0, "<=": lambda c: c <= 0, ">": lambda c: c > 0,
 # Only the names matter. Leave extras, bounds and markers to pip.
 CONFLICT = re.compile(
     rf"{NAME} \S+ has requirement (?P<name>{NAME})[^A-Za-z0-9._-].*"
-    rf", but you have (?P<installed>{NAME}) \S+\."
+    rf", but you have (?P<installed>{NAME}) (?P<version>\S+)\."
 )
 
 
@@ -47,17 +50,18 @@ def normalize(name: str) -> str:
 
 def declared_names(path: Path) -> set[str]:
     """Name each pin uv marked as overridden."""
-    return set(marked_pins(path))
+    return set(marked_pins(path)[0])
 
 
-def marked_pins(path: Path) -> dict[str, tuple[str, str]]:
-    """Associate each uv override annotation with the preceding pin: name -> (version, overrides file)."""
+def marked_pins(path: Path) -> tuple[dict[str, str], list[tuple[int, str]]]:
+    """Map each marked pin to its version, and list every annotation as (line, overrides file)."""
     try:
         text = path.read_bytes().decode("utf-8")
     except (OSError, UnicodeDecodeError) as error:
         raise CheckError(f"cannot read {path}: {error}") from error
 
     marked = {}
+    notes = []
     current = None
     for number, line in enumerate(text.split("\n"), 1):
         line = line.removesuffix("\r")
@@ -66,10 +70,11 @@ def marked_pins(path: Path) -> dict[str, tuple[str, str]]:
         elif note := ANNOTATION.fullmatch(line):
             if current is None:
                 raise CheckError(f"{path}:{number}: override annotation before any pin")
-            marked[current[0]] = (current[1], note["file"])
+            marked[current[0]] = current[1]
+            notes.append((number, note["file"]))
     if current is None:
         raise CheckError(f"{path}: no pins in lock")
-    return marked
+    return marked, notes
 
 
 def read_policy(path: Path) -> dict[str, list[tuple[str, tuple[int, ...]]]]:
@@ -108,8 +113,8 @@ def split_policy_line(line: str) -> tuple[str | None, list[tuple[str, tuple[int,
 
 def release(text: str) -> tuple[int, ...]:
     """Read a release number such as 1.30.0 into a tuple of integers."""
-    if not re.fullmatch(RELEASE, text):
-        raise CheckError(f"not a plain release number: {text!r}")
+    if len(text) > MAX_RELEASE_CHARS or not re.fullmatch(RELEASE, text):
+        raise CheckError(f"not a plain release number of at most {MAX_RELEASE_CHARS} characters: {text[:80]!r}")
     return tuple(int(part) for part in text.split("."))
 
 
@@ -123,27 +128,23 @@ def within(version: tuple[int, ...], bounds: list[tuple[str, tuple[int, ...]]]) 
     return True
 
 
-def policy_findings(marked: dict[str, tuple[str, str]]) -> list[str]:
-    """Hold each mark to the overrides file it names: same names, pins inside the bounds."""
-    files = sorted({file for _, file in marked.values()})
-    if len(files) > 1:
-        return [f"override annotations name more than one overrides file: {', '.join(files)}"]
-    if not files:
-        return []
-    policy = read_policy(Path(files[0]))
-    found = [f"{name} is marked as overridden, but {files[0]} declares no override for it"
-             for name in sorted(set(marked) - set(policy))]
-    found += [f"{files[0]} declares an override for {name} that the lock does not mark: relock"
+def policy_findings(marked: dict[str, str], notes: list[tuple[int, str]], overrides: str) -> list[str]:
+    """Hold every mark to the maintained overrides file: same file, same names, pins inside the bounds."""
+    found = [f"lock line {number}: the override annotation names {file}, not {overrides}"
+             for number, file in notes if file != overrides]
+    policy = read_policy(Path(overrides))
+    found += [f"{name} is marked as overridden, but {overrides} declares no override for it"
+              for name in sorted(set(marked) - set(policy))]
+    found += [f"{overrides} declares an override for {name} that the lock does not mark: relock"
               for name in sorted(set(policy) - set(marked))]
     for name in sorted(set(marked) & set(policy)):
-        version = marked[name][0]
-        if policy[name] and not within(release(version), policy[name]):
-            found.append(f"{name}=={version} lies outside the bounds {files[0]} declares for it")
+        if policy[name] and not within(release(marked[name]), policy[name]):
+            found.append(f"{name}=={marked[name]} lies outside the bounds {overrides} declares for it")
     return found
 
 
-def findings(lines: list[str], overrides: set[str]) -> list[str]:
-    """Allow conflicts only when both package names identify the same override."""
+def findings(lines: list[str], marked: dict[str, str]) -> list[str]:
+    """Allow a conflict only for a marked package installed at its marked version."""
     found = []
     used = set()
     for line in lines:
@@ -152,29 +153,28 @@ def findings(lines: list[str], overrides: set[str]) -> list[str]:
             found.append(line or "blank line in pip check output")
             continue
         name = normalize(match["name"])
-        if name not in overrides or name != normalize(match["installed"]):
+        if name not in marked or name != normalize(match["installed"]) or match["version"] != marked[name]:
             found.append(line)
             continue
         used.add(name)
-    for name in sorted(overrides - used):
+    for name in sorted(set(marked) - used):
         found.append(f"unused override for {name}: delete it from the overrides file and relock")
     return found
 
 
-def check(python: str, path: Path) -> list[str]:
+def check(python: str, path: Path, overrides: str) -> list[str]:
     """Distinguish a pip failure from a report of broken requirements."""
-    marked = marked_pins(path)
-    overrides = set(marked)
-    problems = policy_findings(marked)
+    marked, notes = marked_pins(path)
+    problems = policy_findings(marked, notes, overrides)
     done = run_command([python, "-m", "pip", "check"], Path.cwd(), DEADLINE_SECONDS, allowed_exit_codes=(0, 1))
     lines = done.stdout.splitlines()
     if done.returncode == 0:
         if lines != [CLEAN] or done.stderr:
             raise CheckError(f"unexpected pip check success output: {done.stdout!r} {done.stderr!r}")
-        return problems + findings([], overrides)
+        return problems + findings([], marked)
     if not done.stdout.strip():
         raise CheckError(f"pip check returned no report: {done.stderr.strip()}")
-    return problems + findings(lines, overrides) + done.stderr.splitlines()
+    return problems + findings(lines, marked) + done.stderr.splitlines()
 
 
 def main() -> int:
@@ -182,9 +182,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("python", metavar="PYTHON")
     parser.add_argument("lock", type=Path, metavar="LOCK")
+    parser.add_argument("overrides", metavar="OVERRIDES")
     args = parser.parse_args()
     try:
-        found = check(args.python, args.lock)
+        found = check(args.python, args.lock, args.overrides)
     except CheckError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
