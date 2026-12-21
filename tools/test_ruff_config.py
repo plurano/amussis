@@ -55,7 +55,7 @@ class RuffConfigTests(unittest.TestCase):
     def test_wrong_target_and_untracked_ignore(self):
         """A wrong target and an ignore for an untracked file are reported."""
         self.config["target-version"] = "py313"
-        self.config["lint"]["per-file-ignores"]["missing.py"] = ["S603"]
+        self.config["lint"].setdefault("per-file-ignores", {})["missing.py"] = ["S603"]
         self.assertEqual(len(config_problems(self.config, self.codes, self.tracked)), 2)
 
     def test_entry_validation_and_expiry(self):
@@ -69,10 +69,12 @@ class RuffConfigTests(unittest.TestCase):
         self.assertTrue(exceptions_check.entry_problem(ROOT, entry | {"unknown": True}, today))
         self.assertTrue(exceptions_check.entry_problem(ROOT, entry | {"rule": "unsafe_code"}, today))
         by_key = {("ruff", entry["path"]): entry}
-        self.assertEqual(exceptions_check.ruff_findings(ROOT, by_key, datetime.date(2026, 11, 27)), [])
-        self.assertEqual(len(exceptions_check.ruff_findings(ROOT, by_key, datetime.date(2026, 11, 28))), 2)
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
+            (root / "ruff.toml").write_text(
+                '[lint.per-file-ignores]\n".config/lefthook/scripts/common.py" = ["S603", "S607"]\n', encoding="utf-8")
+            self.assertEqual(exceptions_check.ruff_findings(root, by_key, datetime.date(2026, 11, 27)), [])
+            self.assertEqual(len(exceptions_check.ruff_findings(root, by_key, datetime.date(2026, 11, 28))), 2)
             (root / "ruff.toml").write_text('[lint.per-file-ignores]\n"other.py" = ["S603"]\n', encoding="utf-8")
             self.assertEqual(len(exceptions_check.ruff_findings(root, by_key, today)), 3)
 

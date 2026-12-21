@@ -7,21 +7,6 @@
 # https://docs.codacy.com/repositories-configure/codacy-configuration-file/
 # Patterns use Java glob syntax.
 exclude_paths:
-  # The Praetor engine renders these four files. Makefile target
-  # verify-hook-scripts, which CI runs on Linux, holds each of them byte-equal
-  # to the engine commit ci.yml pins, and verify-codacy refuses an exclusion of
-  # any file it does not hold. Of Codacy's findings on them in pull request 97,
-  # the Bandit, Opengrep file-read, SSRF and regex ones are false positives; the
-  # Lizard file-length and parameter-count ones are true and belong to the
-  # engine. On 2026-12-03 each of the four still equals the engine's main
-  # branch, whose last change to any of them dates from 2026-11-17, so the
-  # engine has not reworked them. Entered 2026-11-17, renewed 2026-12-03.
-  # Drop each line once the engine ships the file reworked. verify-codacy fails
-  # from the day after the end. MEL C, ends 2026-12-13
-  - ".config/lefthook/scripts/common.py"
-  - ".config/agent/hooks/block_evasion.py"
-  - "tools/apicompat/gate/main.go"
-  - "tools/figures/astro.mjs"
   # Vendored upstream interfig source, which the engine ships as well:
   # verify-hook-scripts holds every tracked file in it equal to the engine's
   # copy. Codacy's default pattern .*third[_-]?[Pp]arty/.* already ignores it;
