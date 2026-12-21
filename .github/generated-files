@@ -5,6 +5,6 @@
 # regenerated-<head sha> of .github/workflows/regenerate.yml (contract:
 # plurano/horistes, decision record 0032). One path per line; the train reads
 # this file from the default branch and never commits a path missing here.
-# tools/regenerate.py refuses a list that differs from its own table.
+# tools/test_regenerate_config.py checks these paths against the configured generators.
 bindings/go/decision/amussis_decision.wasm
 bindings/go/decision/THIRD-PARTY-NOTICES.txt
