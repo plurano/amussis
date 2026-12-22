@@ -48,9 +48,11 @@ import re
 import shutil
 import stat
 import sys
+import tempfile
 import time
 import tomllib
 from pathlib import Path
+from unittest import mock
 
 import exceptions_check
 from toolkit import (
@@ -67,8 +69,6 @@ HOLDER = "Lusoris <lusoris@pm.me>"
 TAG = "SPDX-" + "FileCopyrightText"
 RULE = "holder-line"
 NAMES_HOLDER = re.compile(r"lusoris", re.IGNORECASE)
-# One SPDX comment-header holder value, stripping optional block-comment closers.
-HEADER = re.compile(TAG + r":\s*(?P<value>.+?)\s*(?:\*/|-->)?\s*$")
 YEAR = re.compile(r"^\d{4}(?:-\d{4})? ")
 MAX_FILES = 20000
 MAX_BYTES = 2_000_000
@@ -224,13 +224,26 @@ def holder_lines(name: str, text: str) -> list[int]:
         raise CheckError(f"{name}: cannot locate TOML holder strings: {error}") from error
 
 
+def header_value(line: str) -> str | None:
+    """Return the first header's nonempty value, removing at most one comment closer."""
+    _, marker, value = line.partition(TAG + ":")
+    if not marker:
+        return None
+    value = value.strip()
+    for closer in ("*/", "-->"):
+        if value.endswith(closer):
+            value = value.removesuffix(closer).rstrip()
+            break
+    return value or None
+
+
 def header_findings(name: str, lines: list[str]) -> list[str]:
     """Return findings for wrong comment-header holder values across all lines."""
     found: list[str] = []
     for number, line in enumerate(lines, start=1):
-        header = HEADER.search(line)
-        if header and wrong_value(header["value"], False):
-            found.append(f"{name}:{number}: {header['value']!r} is not {HOLDER!r}")
+        value = header_value(line)
+        if value is not None and wrong_value(value, False):
+            found.append(f"{name}:{number}: {value!r} is not {HOLDER!r}")
     return found
 
 
@@ -261,21 +274,11 @@ def file_findings(name: str, text: str) -> tuple[list[str], str | None]:
     return found, problem
 
 
-def live_excused(root: Path, day: datetime.date) -> tuple[set[str], list[str]]:
-    """Return paths excused by a live holder-line entry and problems in exceptions.toml."""
-    by_key, problems = exceptions_check.load_entries(root, day)
-    excused = {
-        path for path, expires in exceptions_check.of_rule(by_key, RULE).items()
-        if datetime.date.fromisoformat(expires) >= day
-    }
-    return excused, list(problems)
-
-
 def check_file(
     root: Path,
     name: str,
     excused: set[str],
-    used: set[str],
+    unused: set[str],
     found: list[str],
 ) -> bool:
     """Check one tracked path, append unexcused findings, and return whether read."""
@@ -288,22 +291,24 @@ def check_file(
     lines, toml_problem = file_findings(name, text)
     if toml_problem is not None:
         found.append(f"{name}: not checked: {toml_problem}")
-    if lines and name in excused:
-        used.add(name)
-    elif lines:
-        found.extend(lines)
+    if lines:
+        unused.discard(name)
+        if name not in excused:
+            found.extend(lines)
     return True
 
 
 def check(root: Path, today: datetime.date | None = None) -> tuple[list[str], int]:
     """Return wrong holder lines without a live exception, unchecked files, and count read."""
     day = today or datetime.date.today()
-    excused, found = live_excused(root, day)
-    used: set[str] = set()
-    read = sum(check_file(root, name, excused, used, found) for name in tracked(root))
+    by_key, found = exceptions_check.load_entries(root, day)
+    entries = exceptions_check.of_rule(by_key, RULE)
+    unused = set(entries)
+    excused = {path for path, expires in entries.items() if datetime.date.fromisoformat(expires) >= day}
+    read = sum(check_file(root, name, excused, unused, found) for name in tracked(root))
     found.extend(
         f"exceptions.toml: the {RULE} entry for {path} excuses nothing"
-        for path in sorted(excused - used)
+        for path in sorted(unused)
     )
     return found, read
 
@@ -316,6 +321,11 @@ def copy_tree(root: Path, copy: Path) -> None:
             target = copy / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
+    init_index(copy)
+
+
+def init_index(copy: Path) -> None:
+    """Track all files in a fresh scratch repository."""
     for argv in (["init", "-q"], ["add", "-A"]):
         run_command(["git", *argv], copy, DEADLINE_SECONDS)
 
@@ -474,10 +484,91 @@ def large_toml_failures() -> list[str]:
     return []
 
 
+def header_failures() -> list[str]:
+    """Check long whitespace runs, line numbers and both block-comment closers."""
+    wrong = "2026 Lusoris <lusoris@proton.me>"
+    # Interior whitespace cannot be consumed as leading padding.
+    spaced = "2026" + " " * 3_000 + "Lusoris"
+    lines = [
+        f"/* {TAG}: 2026 {HOLDER} */  ",
+        f"/* {TAG}: {wrong} */  ",
+        f"<!-- {TAG}: 2026 {HOLDER} -->  ",
+        f"<!-- {TAG}: {wrong} -->  ",
+        f"# {TAG}:" + " " * 200_000 + wrong,
+        f"# {TAG}: {spaced}",
+        f"/* {TAG}: 2026 {HOLDER} --> */",
+    ]
+    start = time.perf_counter()
+    found = header_findings("headers.txt", lines)
+    elapsed = time.perf_counter() - start
+    expected = [(2, wrong), (4, wrong), (5, wrong), (6, spaced), (7, f"2026 {HOLDER} -->")]
+    if found != [f"headers.txt:{number}: {value!r} is not {HOLDER!r}" for number, value in expected]:
+        return [f"headers: expected wrong holders on lines 2, 4, 5, 6 and 7, got {found!r:.300}"]
+    if elapsed >= 5:
+        return [f"headers: took {elapsed:.3f}s, expected <5s"]
+    if any(header_value(f"{TAG}:  {suffix}  ") is not None for suffix in ("", "*/", "-->")):
+        return ["headers: empty value treated as a holder"]
+    return []
+
+
+def exception_failures() -> list[str]:
+    """Check an exception on its last day and after expiry, before and after correction."""
+    end = datetime.date(2026, 6, 1)
+    expired = end + datetime.timedelta(days=1)
+    wrong = "2026 Lusoris <lusoris@proton.me>"
+    finding = f"planted.py:1: {wrong!r} is not {HOLDER!r}"
+    unused = f"exceptions.toml: the {RULE} entry for planted.py excuses nothing"
+    failures: list[str] = []
+    with tempfile.TemporaryDirectory() as directory:
+        copy = Path(directory)
+        entry = f'[[exception]]\nrule = "{RULE}"\npath = "planted.py"\nreason = "planted"\nexpires = "{end}"\n'
+        new_file("exceptions.toml", entry)(copy)
+        (copy / "planted.py").touch()
+        init_index(copy)
+        for day, value, expected in (
+            (end, wrong, []),
+            (expired, wrong, [finding]),
+            (expired, f"2026 {HOLDER}", [unused]),
+            (end, f"2026 {HOLDER}", [unused]),
+        ):
+            new_file("planted.py", f"# {TAG}: {value}\n")(copy)
+            found, _ = check(copy, today=day)
+            if found != expected:
+                failures.append(f"holder exception on {day}: expected {expected}, got {found}")
+    return failures
+
+
+def cleanup_failures() -> list[str]:
+    """Require failed copies and edits to leave no scratch tree and preserve the error."""
+    failures: list[str] = []
+    for stage in ("copy", "edit"):
+        error = CheckError(f"failed {stage}")
+        copy_fn = mock.Mock(side_effect=error if stage == "copy" else None)
+        edit = mock.Mock(side_effect=error if stage == "edit" else None)
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(tempfile, "tempdir", directory):
+            root = Path(directory)
+            try:
+                planted(root, "holder-line-", copy_fn, edit)
+            except CheckError as caught:
+                if caught is not error:
+                    failures.append(f"{stage}: replaced the original error")
+            else:
+                failures.append(f"{stage}: swallowed the original error")
+            if any(root.iterdir()):
+                failures.append(f"{stage}: leaked a scratch directory")
+    return failures
+
+
 def selftest(root: Path) -> list[str]:
     """Run all planted negative cases and look-alikes and return any failures."""
     failures = run_selftest(root, check, plant, PLANTS, LOOK_ALIKES)
-    return failures + not_checked_failures(root) + location_failures() + large_toml_failures()
+    failures.extend(not_checked_failures(root))
+    failures.extend(location_failures())
+    failures.extend(large_toml_failures())
+    failures.extend(exception_failures())
+    failures.extend(cleanup_failures())
+    failures.extend(header_failures())
+    return failures
 
 
 def main() -> int:
