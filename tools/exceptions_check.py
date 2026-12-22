@@ -45,6 +45,10 @@ The `advisories` key is refused on every other rule.
 The `private-id` rule lists full commit hashes for tools/message_ids.py; that
 check verifies live entries against reachable history and refuses stale entries.
 
+The `holder-line` rule names one file whose copyright holder line another
+source writes; tools/holder_line.py reads its live entries and refuses one that
+excuses nothing.
+
 A rule that is no longer read, such as `module-byte-comparison` (retired when
 every host came to build the module's data section, issue #2), is refused like
 any unknown rule, so its entry cannot return.
@@ -53,7 +57,8 @@ An exception past its day excuses nothing: the file it names fails as if the
 entry were missing.
 
     check       the tree as it stands, against today's date
-    selftest    plant one defect per rule and require each to be refused
+    selftest    plant one defect per rule into a contained scratch tree and
+                require each to be refused
 
 Exit status: 0 held, 1 a rule is broken, 2 the check itself could not run.
 """
@@ -67,6 +72,7 @@ import json
 import re
 import shutil
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 
@@ -80,7 +86,8 @@ REPORTED = "required-check-is-reported"
 VULNERABILITY = "vulnerability"
 RUFF = "ruff"
 PRIVATE_ID = "private-id"
-RULES = (RULE, REPORTED, VULNERABILITY, RUFF, PRIVATE_ID)
+HOLDER = "holder-line"
+RULES = (RULE, REPORTED, VULNERABILITY, RUFF, PRIVATE_ID, HOLDER)
 RULESET = ".github/rulesets/main.json"
 # The one file each of these rules excuses.
 ONLY_FILE = {REPORTED: RULESET, PRIVATE_ID: "tools/message_ids.py"}
@@ -165,8 +172,20 @@ EXTRA_FIELDS = {VULNERABILITY: ("advisories", vulnerability_fields), RUFF: ("cod
                 PRIVATE_ID: ("commits", private_id_fields)}
 
 
+def is_clean_path(raw: str) -> bool:
+    """Return whether raw is one normalized relative path below the repository root."""
+    path = Path(raw)
+    return (
+        bool(path.parts)
+        and not path.is_absolute()
+        and not path.anchor
+        and ".." not in path.parts
+        and path.as_posix() == raw
+    )
+
+
 def entry_problem(root: Path, entry: object, today: datetime.date) -> str:
-    """Why one entry cannot be applied as written, or the empty string."""
+    """Return why one entry cannot be applied as written, or an empty string."""
     if not isinstance(entry, dict):
         return "must be an exception table"
     if any(key in entry and not isinstance(entry[key], str) for key in ENTRY_KEYS):
@@ -177,9 +196,9 @@ def entry_problem(root: Path, entry: object, today: datetime.date) -> str:
         return f"must hold exactly the keys {sorted(keys)}"
     if entry["rule"] not in RULES:
         return f"rule {entry['rule']!r} is not a rule this check reads (known: {list(RULES)})"
-    path = Path(entry["path"])
-    if path.is_absolute() or ".." in path.parts or path.as_posix() != entry["path"]:
+    if not is_clean_path(entry["path"]):
         return f"path {entry['path']!r} must be one clean path below the repository root"
+    path = Path(entry["path"])
     problem = extra[1](entry) if extra else ""
     if problem:
         return problem
@@ -734,6 +753,19 @@ def plant_caller(tree: Path, end: datetime.date) -> None:
     append_to(LIST, entry)(tree)
 
 
+def copy_listed_file(root: Path, tree: Path, entry: object) -> None:
+    """Copy one clean regular file named by an exception entry into the scratch tree."""
+    if not isinstance(entry, dict) or entry.get("rule") not in (VULNERABILITY, RUFF, PRIVATE_ID, HOLDER):
+        return
+    name = entry.get("path")
+    if not isinstance(name, str) or not is_clean_path(name):
+        return
+    source, target = root / name, tree / name
+    if source.is_file() and not source.is_symlink() and not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+
+
 RUFF_FIXTURE = "tools/planted_ruff.py"
 
 
@@ -759,11 +791,12 @@ def copy_exceptions_tree(root: Path, tree: Path, end: datetime.date) -> None:
         shutil.copyfile(root / name, tree / name)
     for top in (WORKFLOWS, *source_roots(members(root)[1])):
         shutil.copytree(root / top, tree / top, ignore=shutil.ignore_patterns("target"))
-    by_key, _ = load_entries(root, end)
-    for (rule, name) in by_key:
-        if rule in (VULNERABILITY, RUFF, PRIVATE_ID) and not (tree / name).is_file():
-            (tree / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(root / name, tree / name)
+    # Every clean regular file listed in exceptions.toml: an entry the plant's
+    # day would refuse is still copied, so the plant judges its date alone.
+    listed = load_toml(root / LIST).get("exception", [])
+    if isinstance(listed, list):
+        for entry in listed[:MAX_ENTRIES]:
+            copy_listed_file(root, tree, entry)
     plant_caller(tree, end)
     plant_ruff(tree, end)
     same_end(tree, end)
@@ -794,6 +827,36 @@ def reported_name_failures(root: Path, end: datetime.date) -> list[str]:
         for name, edit in REPORTED_NAMES.items()
         for line in refusals(root, end, edit, end)
     ]
+
+
+def fixture_containment_selftest(root: Path, end: datetime.date) -> list[str]:
+    """Require fixture copying to keep unsafe or non-regular paths out of scratch parents."""
+    with tempfile.TemporaryDirectory(prefix="exceptions-containment-") as outer_name:
+        outer = Path(outer_name)
+        source_root = outer / "root"
+        source_root.mkdir()
+        copy_exceptions_tree(root, source_root, end)
+        shutil.copyfile(root / RULESET, source_root / RULESET)
+        for name in (LIST, "ruff.toml"):
+            shutil.copyfile(root / name, source_root / name)
+        (source_root / CALLER).unlink()
+        (source_root / RUFF_FIXTURE).unlink()
+        (outer / "escaped.txt").write_text("planted\n", encoding="utf-8")
+        append_to(
+            LIST,
+            f'\n[[exception]]\nrule = "{HOLDER}"\npath = "../escaped.txt"\nreason = "planted"\nexpires = "{end}"\n',
+        )(source_root)
+        sandbox = outer / "sandbox"
+        tree = sandbox / "tree"
+        tree.mkdir(parents=True)
+        copy_exceptions_tree(source_root, tree, end)
+        failures = []
+        if (sandbox / "escaped.txt").exists():
+            failures.append("copy_exceptions_tree wrote outside the scratch tree")
+        found = check(tree, end)
+        if not any("below the repository root" in line for line in found):
+            failures.append(f"outside path in source root was not refused: {found}")
+        return failures
 
 
 def vulnerability_selftest(root: Path, today: datetime.date) -> list[str]:
@@ -855,6 +918,7 @@ def selftest(root: Path, today: datetime.date) -> list[str]:
         elif not any(expected in line for line in found):
             failures.append(f"plant refused for another reason: {name}: {found}")
     failures.extend(reported_name_failures(root, end))
+    failures.extend(fixture_containment_selftest(root, end))
     return failures
 
 
