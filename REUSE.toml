@@ -14,6 +14,7 @@ path = [
     "Cargo.lock",
     "rustfmt.toml",
     "settings-source.json",
+    ".github/regenerate.json",
     ".gitignore",
     "bindings/go/go.sum",
     "bindings/go/decision/testdata/v0.1.0-chain.hex",
