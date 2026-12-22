@@ -25,7 +25,8 @@ def command_problems(script: str, command: object) -> list[str]:
     if not isinstance(command, dict) or command.get("argv") != expected:
         return [f"expected command {expected}"]
     timeout = command.get("timeout")
-    if type(timeout) is not int or not 1 <= timeout <= 3600:
+    # bool is a subclass of int, so JSON true would pass as one second.
+    if isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= 3600:
         return [f"{script} needs an integer timeout in 1..3600 seconds"]
     return []
 
@@ -106,11 +107,13 @@ class RegenerateConfigTests(unittest.TestCase):
     def test_timeout_bounds(self):
         """Timeouts are integer seconds, inclusive of both endpoints."""
         data = json.loads(self.config)
-        for timeout in (0, 1, 3600, 3601, True, 1.5, None):
+        accepted = ((1, True), (3600, True))
+        refused = ((0, False), (3601, False), (True, False), (1.5, False), (None, False))
+        for timeout, valid in accepted + refused:
             with self.subTest(timeout=timeout):
                 data["commands"][1]["timeout"] = timeout
                 problems = config_problems(json.dumps(data), self.declared)
-                self.assertEqual(not problems, type(timeout) is int and timeout in (1, 3600))
+                self.assertEqual(not problems, valid)
 
     def test_invalid_ref(self):
         """Short hashes, branch names and malformed full-length pins are refused."""
