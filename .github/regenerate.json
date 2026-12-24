@@ -1,0 +1,13 @@
+{
+  "schema": "horistes.regenerate.v1",
+  "commands": [
+    {
+      "argv": ["python3", "-B", "tools/wasm_module.py", "update"],
+      "timeout": 1200
+    },
+    {
+      "argv": ["python3", "-B", "tools/third_party_notices.py", "update"],
+      "timeout": 300
+    }
+  ]
+}

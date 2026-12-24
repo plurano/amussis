@@ -59,9 +59,13 @@ def planted(
 ) -> Path:
     """A throwaway copy of root populated by copy_fn, with edit applied."""
     copy = Path(tempfile.mkdtemp(prefix=prefix))
-    copy_fn(root, copy)
-    if edit is not None:
-        edit(copy)
+    try:
+        copy_fn(root, copy)
+        if edit is not None:
+            edit(copy)
+    except BaseException:
+        shutil.rmtree(copy, ignore_errors=True)
+        raise
     return copy
 
 

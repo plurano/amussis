@@ -21,3 +21,87 @@ path = "tools/message_ids.py"
 commits = ["00f77393a3a49f0fe79420067b86481324f55866", "7de163a9c0971926771197c8fde0d2ff069740a7"]
 expires = "2027-02-15"
 reason = "two squash bodies on main name plan ids; rewriting main history would force-push the protected branch, so they stay; MEL D (120 days), held to this list's 90-day cap"
+
+[[exception]]
+rule = "holder-line"
+path = ".agents/skills/adhd-format/SKILL.md"
+reason = "written by the Praetor engine with the lower-case handle in its holder line; the engine's template is the source, so the correction lands there and reaches this file on the next render; MEL C, 10 days"
+expires = "2026-12-28"
+
+[[exception]]
+rule = "holder-line"
+path = ".agents/skills/caveman/SKILL.md"
+reason = "written by the Praetor engine with the lower-case handle in its holder line; the engine's template is the source, so the correction lands there and reaches this file on the next render; MEL C, 10 days"
+expires = "2026-12-28"
+
+[[exception]]
+rule = "holder-line"
+path = ".agents/skills/social-text/SKILL.md"
+reason = "written by the Praetor engine with the lower-case handle in its holder line; the engine's template is the source, so the correction lands there and reaches this file on the next render; MEL C, 10 days"
+expires = "2026-12-28"
+
+[[exception]]
+rule = "holder-line"
+path = ".claude/skills/adhd-format/SKILL.md"
+reason = "written by the Praetor engine with the lower-case handle in its holder line; the engine's template is the source, so the correction lands there and reaches this file on the next render; MEL C, 10 days"
+expires = "2026-12-28"
+
+[[exception]]
+rule = "holder-line"
+path = ".claude/skills/caveman/SKILL.md"
+reason = "written by the Praetor engine with the lower-case handle in its holder line; the engine's template is the source, so the correction lands there and reaches this file on the next render; MEL C, 10 days"
+expires = "2026-12-28"
+
+[[exception]]
+rule = "holder-line"
+path = ".claude/skills/social-text/SKILL.md"
+reason = "written by the Praetor engine with the lower-case handle in its holder line; the engine's template is the source, so the correction lands there and reaches this file on the next render; MEL C, 10 days"
+expires = "2026-12-28"
+
+[[exception]]
+rule = "holder-line"
+path = ".config/reuse/requirements.txt"
+reason = "written by the Praetor engine with the lower-case handle in its holder line; the engine's template is the source, so the correction lands there and reaches this file on the next render; MEL C, 10 days"
+expires = "2026-12-28"
+
+[[exception]]
+rule = "holder-line"
+path = "tools/apicompat/gate/main.go"
+reason = "written by the Praetor engine with the lower-case handle in its holder line; the engine's template is the source, so the correction lands there and reaches this file on the next render; MEL C, 10 days"
+expires = "2026-12-28"
+
+[[exception]]
+rule = "holder-line"
+path = "tools/apicompat/gate/placeholder.go"
+reason = "written by the Praetor engine with the lower-case handle in its holder line; the engine's template is the source, so the correction lands there and reaches this file on the next render; MEL C, 10 days"
+expires = "2026-12-28"
+
+[[exception]]
+rule = "holder-line"
+path = "tools/markdownlint/no-private-scratch-links.mjs"
+reason = "written by the Praetor engine with the lower-case handle in its holder line; the engine's template is the source, so the correction lands there and reaches this file on the next render; MEL C, 10 days"
+expires = "2026-12-28"
+
+[[exception]]
+rule = "holder-line"
+path = "tools/markdownlint/verify.mjs"
+reason = "written by the Praetor engine with the lower-case handle in its holder line; the engine's template is the source, so the correction lands there and reaches this file on the next render; MEL C, 10 days"
+expires = "2026-12-28"
+
+[[exception]]
+rule = "holder-line"
+path = "tools/secrets/gate/main.go"
+reason = "written by the Praetor engine with the lower-case handle in its holder line; the engine's template is the source, so the correction lands there and reaches this file on the next render; MEL C, 10 days"
+expires = "2026-12-28"
+
+[[exception]]
+rule = "holder-line"
+path = "tools/secrets/gate/placeholder.go"
+reason = "written by the Praetor engine with the lower-case handle in its holder line; the engine's template is the source, so the correction lands there and reaches this file on the next render; MEL C, 10 days"
+expires = "2026-12-28"
+
+[[exception]]
+rule = "holder-line"
+path = "tools/secrets/gate/rules_gen.go"
+reason = "written by the Praetor engine with the lower-case handle in its holder line; the engine's template is the source, so the correction lands there and reaches this file on the next render; MEL C, 10 days"
+expires = "2026-12-28"
