@@ -6,6 +6,7 @@ version = 4
 name = "amussis-decision"
 version = "0.2.0"
 dependencies = [
+ "amussis-surface-sweep",
  "base16ct",
  "cargo_metadata",
  "serde",
@@ -26,6 +27,14 @@ name = "amussis-module-compare"
 version = "0.2.0"
 dependencies = [
  "wasmparser",
+]
+
+[[package]]
+name = "amussis-surface-sweep"
+version = "0.2.0"
+dependencies = [
+ "proc-macro2",
+ "syn",
 ]
 
 [[package]]
