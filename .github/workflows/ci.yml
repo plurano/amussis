@@ -59,7 +59,7 @@ env:
   # Published Praetor commit that builds the praetorctl this gate pins. The
   # Git hooks read the same declaration (.config/lefthook/engine.sh), so a
   # commit is judged locally by the engine that judges it here.
-  PRAETOR_REF: "7002f464705579c17ea8160ecdb409ef3c0a300e"
+  PRAETOR_REF: "95de6f340d5e70c2fee8b97549bb53b0b8191af8"
   # cargo-mutants tests the tests: it changes the code a pull request
   # touches and expects a test to fail. The digest is the one its release
   # publishes for the Linux archive of this version.
