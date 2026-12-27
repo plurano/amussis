@@ -6,9 +6,14 @@ version: "2"
 
 linters:
   default: standard
+  # The standard set already runs staticcheck and unused; they are named here
+  # so this file carries them, and `make verify-go-lint` proves each one
+  # refuses a planted defect.
   enable:
     - gocyclo
     - gocognit
+    - staticcheck
+    - unused
   settings:
     gocyclo:
       min-complexity: 10
