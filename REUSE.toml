@@ -11,6 +11,8 @@ version = 1
 [[annotations]]
 path = [
     "README.md",
+    "docs/assets/readme.png",
+    "docs/assets/readme-phone.png",
     "Cargo.lock",
     "rustfmt.toml",
     "settings-source.json",
