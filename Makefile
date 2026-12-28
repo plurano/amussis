@@ -327,8 +327,11 @@ verify-api-plant:
 # equal it too: RENDERED_FILES pairs each path here with its path in the engine
 # checkout (the agent hook is the adopter rendering, which the engine's tests
 # hold equal to its testdata/emitted fixture), and every tracked file under
-# RENDERED_TREES equals the engine's file at the same path.
-HOOK_SCRIPTS := checkpoint.py common.py
+# RENDERED_TREES equals the engine's file at the same path, as does every
+# tracked hook script, so one that HOOK_SCRIPTS does not name is compared too.
+HOOK_SCRIPTS := checkpoint.py checkpoint_base.py checkpoint_landed.py \
+    checkpoint_policy.py checkpoint_publication.py checkpoint_tree.py \
+    common.py common_gitenv.py common_process.py common_session.py common_tools.py
 RENDERED_FILES := \
     .config/agent/hooks/block_evasion.py=internal/adopt/testdata/emitted/.config/agent/hooks/block_evasion.py \
     tools/apicompat/gate/main.go=tools/apicompat/gate/main.go \
@@ -340,7 +343,7 @@ verify-hook-scripts:
 	for f in $(HOOK_SCRIPTS); do cmp ".config/lefthook/scripts/$$f" \
 		"$(PRAETOR_SRC)/.config/lefthook/scripts/$$f" || exit 1; done
 	for p in $(RENDERED_FILES); do cmp "$${p%%=*}" "$(PRAETOR_SRC)/$${p#*=}" || exit 1; done
-	git ls-files -z -- $(RENDERED_TREES) | xargs -0 -I{} cmp {} "$(PRAETOR_SRC)/{}"
+	git ls-files -z -- .config/lefthook/scripts $(RENDERED_TREES) | xargs -0 -I{} cmp {} "$(PRAETOR_SRC)/{}"
 	@dir=$$(mktemp -d) && { cat .config/lefthook/scripts/common.py; echo '# planted'; } \
 		> "$$dir/common.py" && status=0 && cmp -s "$$dir/common.py" \
 		"$(PRAETOR_SRC)/.config/lefthook/scripts/common.py" || status=$$?; rm -rf "$$dir"; \
