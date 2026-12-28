@@ -352,6 +352,8 @@ verify-hook-scripts:
 	dir=$$(mktemp -d) && mkdir -p "$$dir/.config/lefthook" "$$dir/.config/agent/hooks" \
 		&& cp -R "$(PRAETOR_SRC)/.config/lefthook/scripts" "$$dir/.config/lefthook/scripts" \
 		&& cp "$(PRAETOR_SRC)/.config/agent/hooks/checkpoint.py" "$$dir/.config/agent/hooks/" \
+		&& mkdir -p "$$dir/internal/adopt/testdata" \
+		&& cp -R "$(PRAETOR_SRC)/internal/adopt/testdata/checkpoint" "$$dir/internal/adopt/testdata/checkpoint" \
 		&& (cd "$$dir/.config/lefthook/scripts" && python3 -B -m unittest test_checkpoint); \
 		status=$$?; rm -rf "$$dir"; exit $$status
 
