@@ -5,7 +5,13 @@ SPDX-License-Identifier: EUPL-1.2
 
 # Amussis
 
-Shared Rust crates of the Plurano framework family, kept in one workspace.
+Amussis helps Rust and Go programs decide when to run an action, when to ask
+for approval and when to stop.
+
+[Install the Rust crate](https://github.com/plurano/amussis#get-started) ·
+[Try the Go binding](go-binding.md) ·
+[Download the latest release](https://github.com/plurano/amussis/releases/latest)
+
 `crates/amussis-decision` is the decision engine, imported with its history
 from the operating-system repository (`aegis-justitia`).
 `crates/amussis-decision-wasm` is the WebAssembly module (eight exported
@@ -29,7 +35,7 @@ Vesta) stay the operating system's names for its components.
   consumer.
 - The WebAssembly module has no access to the operating system and asks the
   host for three effects only: `Clock`, `Signer` and `Sink`.
-- Every Go block in the README is compiled and run: each stands line for line
+- The README and guide use Go blocks that run line for line
   in `examples/go-consumer/example_test.go`, whose examples check their output.
 - `tools/wasm_module.py check` rebuilds the WebAssembly module from source and
   compares it with the committed module that `bindings/go` embeds: byte for
@@ -66,6 +72,7 @@ flowchart TD
 
 ## Pages
 
+- [Go binding](go-binding.md) covers configuration, approvals and audit records.
 - [Verification gate](verification.md): one target (`make verify-all`), the
   same one CI runs on Linux, macOS and Windows.
 - [Exceptions](exceptions.md): dated rule exceptions in `exceptions.toml` and
@@ -76,5 +83,3 @@ flowchart TD
 - [Handover: conversation schemas and subsystem graph](handover/aegis-os-schemas.md)
   and [Handover: service unit](handover/aegis-os-service-unit.md).
 - [Architectural Decision Records](adr/README.md).
-
-The Go binding guide is in the repository [README](https://github.com/plurano/amussis#go-binding).
