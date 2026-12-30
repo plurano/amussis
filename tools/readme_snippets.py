@@ -120,6 +120,7 @@ def check_source(root: Path, source: str, examples: dict[str, list[str]]) -> tup
 
 
 def copy_readme_examples(root: Path, copy: Path) -> None:
+    """Copy the documents and executable examples into the test directory."""
     for source in SOURCES:
         (copy / source).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / source, copy / source)
@@ -135,6 +136,7 @@ def in_go_blocks(transform):
     """An edit that rewrites every line inside the Go blocks of both documents."""
 
     def edit(copy: Path) -> None:
+        """Apply the transformation only to lines inside Go fences."""
         for source in SOURCES:
             out, inside = [], False
             for line in read_lines(copy / source):
@@ -199,6 +201,7 @@ def selftest(root: Path) -> list[str]:
 
 
 def main() -> int:
+    """Run the snippet check or its self-test and report failures."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("check", "selftest"))
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
