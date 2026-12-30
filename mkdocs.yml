@@ -57,7 +57,6 @@ theme:
         name: Switch to dark mode
   features:
     - navigation.instant
-    - navigation.tracking
     - navigation.sections
     - navigation.top
     - search.suggest
@@ -94,6 +93,7 @@ extra:
 
 nav:
   - Home: index.md
+  - Go binding: go-binding.md
   - Verification gate: verification.md
   - Exceptions: exceptions.md
   - Shared settings: shared-settings.md

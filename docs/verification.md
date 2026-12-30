@@ -18,7 +18,7 @@ builds the documentation on the toolchain `rust-toolchain.toml` pins. It then
 lints the export crate for `wasm32-unknown-unknown`, builds the WebAssembly
 module and compares it with the committed one, formats, vets and tests the Go
 binding and the examples in `examples/go-consumer`, checks that every Go block
-of the README stands line for line in those examples, holds the third-party notices of the module to the lock file, holds
+of the README and [Go binding guide](go-binding.md) stands line for line in those examples, holds the third-party notices of the module to the lock file, holds
 every locked crate to the licences `deny.toml` allows, checks the licence
 headers with `reuse lint` and scans every commit of the clone for credentials
 with [gitleaks](https://github.com/gitleaks/gitleaks), which has to find a

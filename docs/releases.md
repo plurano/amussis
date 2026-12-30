@@ -5,6 +5,11 @@ SPDX-License-Identifier: EUPL-1.2
 
 # Releases
 
+[Download the latest release](https://github.com/plurano/amussis/releases/latest)
+for the Rust crate, WebAssembly module and dependency inventories.
+Use `checksums.txt` and its Sigstore bundle to [verify the files](#verify-a-release).
+[Browse earlier releases](https://github.com/plurano/amussis/releases) if you need a specific version.
+
 `v0.1.0` is the first release. The path below was proven first on the
 pre-release tag `v0.1.0-rc.1`
 ([run 38148288612](https://github.com/plurano/amussis/actions/runs/38148288612)),
@@ -38,6 +43,8 @@ prove it. Its files carry the manifest version and its draft is marked as a
 pre-release. A person publishes that draft as a pre-release, so the checks
 below can be run on it the way a consumer runs them; it stays visible and
 marked as a pre-release.
+
+## Verify a release
 
 To check a release after downloading its files, name its tag in the signer
 identity and the manifest version in the crate file. For release `v0.2.0`:
