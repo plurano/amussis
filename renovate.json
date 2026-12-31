@@ -50,15 +50,6 @@
       "enabled": false
     },
     {
-      "description": "Trivy vulnerability database update schedule",
-      "matchDepNames": [
-        "ghcr.io/aquasecurity/trivy-db"
-      ],
-      "schedule": [
-        "before 4am on monday"
-      ]
-    },
-    {
       "description": "The semgrep, ruff and documentation-site locks move only by re-running the uv pip compile command in its header (pip-compile manager); bumping one pin of it alone breaks the bounds of the others",
       "matchManagers": [
         "pip_requirements"
