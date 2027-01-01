@@ -43,11 +43,11 @@ jobs:
           rustup toolchain install --no-self-update --profile minimal
           rustup target add wasm32-unknown-unknown
           rustup show active-toolchain
-          rustup target list --installed | grep -qx wasm32-unknown-unknown
+          rustup target list --installed | grep -x wasm32-unknown-unknown >/dev/null
 
       # The module tool builds without the network, as the gate does.
       - name: Fetch the locked crates
         run: cargo fetch --locked
 
       - name: Regenerate generated files
-        uses: plurano/horistes/actions/regenerate@d3a83ae036e96473de66b442435689e146b18cca
+        uses: plurano/horistes/actions/regenerate@d3a83ae036e96473de66b442435689e146b18cca # main
